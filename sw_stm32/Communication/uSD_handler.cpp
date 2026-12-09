@@ -381,7 +381,9 @@ restart:
 	}
     }
 
-  sd_card_mounted = true;
+  // sd_card_mounted is set further down, after the set-up below: the WLAN task
+  // uses FatFs under fatfs_lock() as soon as it sees the flag, while the
+  // set-up here calls FatFs without the lock (it is not reentrant).
 
   if (crash_report_pending ()) // saved by write_crash_dump() before the last reset
     {
@@ -427,6 +429,7 @@ restart:
 
   FILINFO filinfo;
   fresult = f_stat("logger", &filinfo);
+  sd_card_mounted = true; // set-up done: from here every FatFs access is under fatfs_lock()
   if( (fresult != FR_OK) || ((filinfo.fattrib & AM_DIR)==0))
     while( 1)
 	{
