@@ -231,6 +231,11 @@ communicator_runnable (void*)
 	    {
 	      coordinates.sat_fix_type = SAT_FIX_NONE;
 	      update_system_state_clear (GNSS_AVAILABLE | D_GNSS_AVAILABLE);
+
+	      // after 1 s without data: tell the navigator once, otherwise it
+	      // keeps using the last velocity, acceleration and heading
+	      if ( (GNSS_watchdog < 100) && (++GNSS_watchdog == 100))
+		organizer.update_GNSS_data (coordinates);
 	    }
 	}
 
