@@ -203,6 +203,9 @@ communicator_runnable (void*)
 	  new_GNSS_data_received.set();
 	  update_system_state_set (GNSS_AVAILABLE);
 
+	  // Unlocked: the PVT data is complete when GNSS_new_data_ready is
+	  // set, and the lower-priority GNSS driver tasks can't preempt this
+	  // non-blocking copy.
 	  organizer.update_GNSS_data (coordinates);
 
 	  if (GNSS_configuration > GNSS_M9N)

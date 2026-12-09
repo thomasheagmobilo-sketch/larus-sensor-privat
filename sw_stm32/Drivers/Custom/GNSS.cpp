@@ -83,7 +83,9 @@ GNSS_Result GNSS_type::update(const uint8_t * data)
 
 	if (!checkSumCheck(data + 2, sizeof(uBlox_pvt)))
 	  {
+	    GNSS_data_guard.lock();
 	    coordinates.sat_fix_type = 0;
+	    GNSS_data_guard.release();
 	    return GNSS_ERROR_2;
 	  }
 
@@ -127,11 +129,11 @@ GNSS_Result GNSS_type::update(const uint8_t * data)
 	coordinates.nano   = pvt.nano;
 	coordinates.speed_acc = pvt.sAcc * SCALE_MM;
 
-	GNSS_data_guard.release();
-
 	coordinates.velocity[NORTH] = pvt.speed[NORTH] * SCALE_MM;
 	coordinates.velocity[EAST]  = pvt.speed[EAST]  * SCALE_MM;
 	coordinates.velocity[DOWN]  = pvt.speed[DOWN]  * SCALE_MM;
+
+	GNSS_data_guard.release();
 
 	if( (pvt.fix_flags & 1) == 0)
 	  {
@@ -151,7 +153,9 @@ GNSS_Result GNSS_type::update_delta_X20D(const uint8_t * data)
 
 	if ( not checkSumCheck(data + 2, sizeof(uBlox_DAHEADING)))
 	  {
+	    GNSS_data_guard.lock();
 	    coordinates.sat_fix_type &= ~SAT_HEADING;
+	    GNSS_data_guard.release();
 	    return GNSS_ERROR_4;
 	  }
 
@@ -201,7 +205,9 @@ GNSS_Result GNSS_type::update_delta_F9x(const uint8_t * data)
 
 	if (!checkSumCheck(data + 2, sizeof(uBlox_relpos_NED)))
 	  {
+	    GNSS_data_guard.lock();
 	    coordinates.sat_fix_type &= ~SAT_HEADING;
+	    GNSS_data_guard.release();
 	    return GNSS_ERROR_6;
 	  }
 
@@ -296,11 +302,13 @@ GNSS_Result GNSS_type::update_combined ( const uint8_t *data, GNSS_configration_
 
 void GNSS_type::report_dead_GNSS (void)
 {
+  GNSS_data_guard.lock();
   coordinates.velocity[NORTH] 	= ZERO;
   coordinates.velocity[EAST]	= ZERO;
   coordinates.velocity[DOWN]	= ZERO;
   coordinates.GNSS_MSL_altitude	= ZERO;
   coordinates.speed_acc 	= ZERO;
   coordinates.sat_fix_type	= ZERO;
+  GNSS_data_guard.release();
   GNSS_new_data_ready.set();
 }
