@@ -9,36 +9,34 @@ extern Mutex EEPROM_lock;
 
 #if RECURSIVE_LOCKS
 
+//! EEPROM lock: a real FreeRTOS recursive mutex. The same task may lock again
+//! (store_data() calls retrieve_data()), other tasks wait up to MUTEX_TIMEOUT
+//! and the holder inherits their priority. The former version counted the
+//! nesting in one global variable and executed "bkpt 0" whenever the lock was
+//! already taken, also when a second task wanted it.
 class Mutex_Wrapper_Type
 {
 public:
   Mutex_Wrapper_Type( char * name)
- : lock_count(0),
-   EEPROM_lock( name)
-  {}
+ : mutex( xSemaphoreCreateRecursiveMutex())
+  {
+    ASSERT( mutex != 0);
+    if( name != 0)
+      vQueueAddToRegistry( mutex, name);
+  }
 
   void lock( void)
   {
-    if( 0 == __atomic_fetch_add( &lock_count, 1u, __ATOMIC_RELAXED))
-      {
-	bool success;
-	success = EEPROM_lock.lock( MUTEX_TIMEOUT);
-	ASSERT( success);
-      }
-    else
-      asm("bkpt 0"); // todo patch
+    bool success = xSemaphoreTakeRecursive( mutex, MUTEX_TIMEOUT) != pdFALSE;
+    ASSERT( success);
   }
 
   void unlock( void)
   {
-    ASSERT( lock_count > 0);
-    __atomic_fetch_sub(  &lock_count, 1u, __ATOMIC_RELAXED);
-    if( lock_count == 0)
-      EEPROM_lock.release();
+    xSemaphoreGiveRecursive( mutex);
   }
 private:
-  unsigned lock_count;
-  Mutex EEPROM_lock;
+  SemaphoreHandle_t mutex;
 };
 
 #else
