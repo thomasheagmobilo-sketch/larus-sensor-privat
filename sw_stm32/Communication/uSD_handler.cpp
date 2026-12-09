@@ -520,7 +520,9 @@ restart:
 	  append_string( next, "eeprom/");
 	  next = format_date_time( next, coordinates);
 	  acquire_privileges(); //reading sensitive flash sections
-	  write_EEPROM_dump( out_filename); // now we have date+time, start logging
+	  // The dump is informational: logging starts anyway. A card that
+	  // fails to write is caught by flex_file.open() / flush_buffer().
+	  (void) write_EEPROM_dump( out_filename); // now we have date+time, start logging
 	  drop_privileges();
 	}
 

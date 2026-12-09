@@ -523,13 +523,20 @@ void make_firmware_digest( void)
   sha.make_digest(firmware_SHA256_digest);
 }
 
+//!< f_write() of buffer .. end, true if all of it was written
+static bool write_text (FIL &fp, const char *buffer, const char *end)
+{
+  UINT writtenBytes = 0;
+  return (f_write (&fp, buffer, end - buffer, &writtenBytes) == FR_OK)
+      && (writtenBytes == (UINT)(end - buffer));
+}
+
 bool write_EEPROM_dump( const char * file_path)
 {
   FRESULT fresult;
   FIL fp;
   char buffer[128];
   char *next = buffer;
-  int32_t writtenBytes = 0;
   SHA256 sha;
 
   append_string (next, file_path);
@@ -537,7 +544,7 @@ bool write_EEPROM_dump( const char * file_path)
 
   fresult = f_open (&fp, buffer, FA_CREATE_ALWAYS | FA_WRITE);
   if (fresult != FR_OK)
-    return fresult;
+    return false;
 
   sha.reset();
   sha.update( SHA_INITIALIZATION, sizeof( SHA_INITIALIZATION));
@@ -552,7 +559,11 @@ bool write_EEPROM_dump( const char * file_path)
       utox( next, (uint32_t)(firmware_SHA256_digest[i+16]), 2);
   newline(next);
 
-  (void)f_write (&fp, buffer, next-buffer, (UINT*) &writtenBytes);
+  if( ! write_text (fp, buffer, next))
+    {
+      f_close(&fp);
+      return false; // give up ...
+    }
   sha.update( (uint8_t *)buffer, next-buffer);
 
   next = buffer;
@@ -566,11 +577,10 @@ bool write_EEPROM_dump( const char * file_path)
   utox( next, UNIQUE_ID[3], 8);
   newline(next);
 
-  fresult = f_write (&fp, buffer, next-buffer, (UINT*) &writtenBytes);
-  if( (fresult != FR_OK) || (writtenBytes != (next-buffer)))
+  if( ! write_text (fp, buffer, next))
     {
       f_close(&fp);
-      return fresult; // give up ...
+      return false; // give up ...
     }
   sha.update( (uint8_t *)buffer, next-buffer);
 
@@ -603,12 +613,11 @@ bool write_EEPROM_dump( const char * file_path)
 	      newline (next);
 	    }
 
-	  fresult = f_write (&fp, buffer, next - buffer, (UINT*) &writtenBytes);
 	  sha.update ((uint8_t*) buffer, next - buffer);
-	  if ((fresult != FR_OK) || (writtenBytes != (next - buffer)))
+	  if (! write_text (fp, buffer, next))
 	    {
 	      f_close (&fp);
-	      return fresult; // give up ...
+	      return false; // give up ...
 	    }
 	}
     }
@@ -627,11 +636,10 @@ bool write_EEPROM_dump( const char * file_path)
 	      next = my_ftoa (next, mag_calib_param[i]);
 	      newline( next);
 	      sha.update( (uint8_t *)buffer, next-buffer);
-	      fresult = f_write (&fp, buffer, next-buffer, (UINT*) &writtenBytes);
-	      if( (fresult != FR_OK) || (writtenBytes != (next-buffer)))
+	      if( ! write_text (fp, buffer, next))
 		{
 		  f_close(&fp);
-		  return fresult; // give up ...
+		  return false; // give up ...
 		}
 	    }
 	}
@@ -647,11 +655,10 @@ bool write_EEPROM_dump( const char * file_path)
 	      next = my_ftoa (next, mag_calib_param[i]);
 	      newline( next);
 	      sha.update( (uint8_t *)buffer, next-buffer);
-	      fresult = f_write (&fp, buffer, next-buffer, (UINT*) &writtenBytes);
-	      if( (fresult != FR_OK) || (writtenBytes != (next-buffer)))
+	      if( ! write_text (fp, buffer, next))
 		{
 		  f_close(&fp);
-		  return fresult; // give up ...
+		  return false; // give up ...
 		}
 	    }
 	}
@@ -670,11 +677,10 @@ bool write_EEPROM_dump( const char * file_path)
 	      next = my_ftoa (next, acc_calib_param[i]);
 	      newline( next);
 	      sha.update( (uint8_t *)buffer, next-buffer);
-	      fresult = f_write (&fp, buffer, next-buffer, (UINT*) &writtenBytes);
-	      if( (fresult != FR_OK) || (writtenBytes != (next-buffer)))
+	      if( ! write_text (fp, buffer, next))
 		{
 		  f_close(&fp);
-		  return fresult; // give up ...
+		  return false; // give up ...
 		}
 	    }
 	}
@@ -687,11 +693,10 @@ bool write_EEPROM_dump( const char * file_path)
   utox( next, option >> 8, 2);
   newline(next);
   sha.update( (uint8_t *)buffer, next-buffer);
-  fresult = f_write (&fp, buffer, next-buffer, (UINT*) &writtenBytes);
-  if( (fresult != FR_OK) || (writtenBytes != (next-buffer)))
+  if( ! write_text (fp, buffer, next))
     {
       f_close(&fp);
-      return fresult; // give up ...
+      return false; // give up ...
     }
 
   uint8_t digest[32];
@@ -708,9 +713,8 @@ bool write_EEPROM_dump( const char * file_path)
 
   newline(next);
 
-  fresult = f_write (&fp, buffer, next-buffer, (UINT*) &writtenBytes);
-  f_close(&fp);
-  return fresult;
+  bool written = write_text (fp, buffer, next);
+  return (f_close(&fp) == FR_OK) && written;
 }
 
 //!< true if the header block holds a firmware image for this sensor
