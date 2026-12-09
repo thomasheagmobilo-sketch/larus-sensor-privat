@@ -10,6 +10,7 @@
 #include <WebServer.h>
 #include <Update.h>
 #include "wifi_config.h"
+#include "uart_bridge.h"
 #include "wlan_link_client.h"
 #include "wlan_link_protocol.h"
 
@@ -1633,6 +1634,13 @@ static void handleFileDownload (void)
       server.sendContent ((const char *) downloadChunkBuffer, validBytes);
       bytesSent += validBytes;
       ++chunkIndex;
+
+      // Keep the UART <-> TCP/Bluetooth bridges alive during a long download:
+      // this loop otherwise blocks loop() for the whole transfer (a 36 MB log
+      // takes about a minute), so NMEA stops reaching connected clients.
+      // The CAN bridge is deliberately NOT serviced here - it uses the same
+      // SPI link as this download session.
+      handleUartBridge ();
 
       // If the browser aborted the download (tab closed, navigated away,
       // cancel button), the underlying TCP connection is gone - without
