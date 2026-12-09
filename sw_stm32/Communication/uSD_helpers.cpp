@@ -742,11 +742,8 @@ static uint32_t firmware_image_sw_version (const uint8_t *header)
 //!< sensor that are not newer than the running firmware. The version is
 //!< re-checked per file: a WLAN upload may have stored a newer image since
 //!< read_software_update() scanned the card.
-static void delete_installed_firmware_images_locked (void)
+static void delete_installed_firmware_images_locked (FIL &the_file, FILINFO &fno, DIR &dj)
 {
-  FIL the_file;
-  FILINFO fno;
-  DIR dj;
   UINT bytes_read;
 
   // Restart the scan after each delete instead of unlinking while the
@@ -788,7 +785,7 @@ static void delete_installed_firmware_images_locked (void)
 //!< update has actually been installed - deleting right after staging
 //!< would lose the image if the copy routine fails, as the staging area is
 //!< erased on every boot. See documentation/wlan_link.md.
-static void delete_installed_firmware_images (void)
+static void delete_installed_firmware_images (FIL &the_file, FILINFO &fno, DIR &dj)
 {
   // Unknown running version: every image compares as "not newer".
   if (GIT_TAG_DEC == GIT_TAG_DEC_UNKNOWN)
@@ -798,22 +795,27 @@ static void delete_installed_firmware_images (void)
   // waiting - the next boot repeats the cleanup.
   if (! fatfs_lock (pdMS_TO_TICKS (FATFS_ACCESS_WLAN_TIMEOUT_MS)))
     return;
-  delete_installed_firmware_images_locked ();
+  delete_installed_firmware_images_locked (the_file, fno, dj);
   fatfs_unlock ();
 }
 
 //!< find software image file and load it if applicable
 bool read_software_update (void)
 {
-  FIL the_file;
-  FILINFO fno;
+  // static: FIL (about 2 KB with _MAX_SS = 2048), FILINFO, DIR and the file
+  // name are about 3.5 KB. On the stack of the uSD task they, together with
+  // the large frames of uSD_handler_runnable() and the deletion of installed
+  // images, exceeded the 8 KB stack (about 2 KB too much). This function runs
+  // once per boot, in the uSD task, before the privileges are dropped.
+  static FIL the_file;
+  static FILINFO fno;
   FRESULT fresult;
   UINT bytes_read;
-  DIR dj;
+  static DIR dj;
 
   uint32_t highest_sw_version_found = 0;
   bool scan_complete = false;
-  char highest_sw_version_fname[_MAX_LFN + 1];
+  static char highest_sw_version_fname[_MAX_LFN + 1];
 
   uint32_t flash_address = 0x60000;
   unsigned status;
@@ -873,7 +875,7 @@ bool read_software_update (void)
       // Nothing new: the update (if any) is installed, the images are obsolete.
       // After an enumeration error a newer image may have gone unseen - keep all.
       if (scan_complete && (highest_sw_version_found != 0))
-	delete_installed_firmware_images ();
+	delete_installed_firmware_images (the_file, fno, dj);
       return false;
     }
 
