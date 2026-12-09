@@ -13,3 +13,6 @@
 extern uint8_t USART_3_RX_buffer[];
 
 void USART_3_runnable (void* using_DGNSS);
+
+//! true if the receive buffer has updated the PVT data (GNSS.cpp)
+bool GNSS_PVT_data_updated (GNSS_Result result, GNSS_configration_t gnss, const uint8_t *buffer);

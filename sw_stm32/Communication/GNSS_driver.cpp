@@ -226,7 +226,11 @@ void USART_3_runnable (void *GNSS_type)
 	  signal_debug_event( (debug_points)GNSS_DATA_ERROR, result & 0xffff);
 	}
 #endif
-      GNSS_new_data_ready.set();
+      // Not after a broken PVT record: the communicator would process the
+      // old data again, and its GNSS watchdog would not see a receiver that
+      // only delivers garbage.
+      if ( GNSS_PVT_data_updated( result, gnss, USART_3_RX_buffer))
+	GNSS_new_data_ready.set();
     }
 }
 

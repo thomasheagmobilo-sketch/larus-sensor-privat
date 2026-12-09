@@ -24,6 +24,7 @@
 #include "system_configuration.h"
 #include "FreeRTOS_wrapper.h"
 #include "GNSS.h"
+#include "GNSS_driver.h"
 #include "math.h"
 #include "main.h"
 #include "common.h"
@@ -298,6 +299,21 @@ GNSS_Result GNSS_type::update_combined ( const uint8_t *data, GNSS_configration_
   }
 
   return res;
+}
+
+//! The PVT data is not updated after a preamble or checksum error of the
+//! PVT record (GNSS_ERROR_1/2). update_combined() decodes the records in
+//! buffer order and stops at the first error: a failed heading record in
+//! front leaves the PVT record undecoded.
+bool GNSS_PVT_data_updated (GNSS_Result result, GNSS_configration_t gnss, const uint8_t *buffer)
+{
+  if ((result == GNSS_ERROR_1) || (result == GNSS_ERROR_2))
+    return false;
+
+  uint32_t preamble = *(const uint32_t *)buffer;
+  bool heading_first = ((gnss == GNSS_F9P_F9P) && (preamble == RELPOSNED_PREAMBLE))
+		    || ((gnss == GNSS_X20D) && (preamble == DAHEADING_PREAMBLE));
+  return (! heading_first) || (result < GNSS_ERROR_1);
 }
 
 void GNSS_type::report_dead_GNSS (void)
