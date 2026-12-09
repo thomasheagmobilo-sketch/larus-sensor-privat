@@ -34,6 +34,6 @@ target_include_directories(log_file_overrun_test PRIVATE
 target_compile_options(log_file_overrun_test PRIVATE -Wall)
 
 enable_testing()
-foreach(scenario card_keeps_up overrun_high_half overrun_low_half reopen_after_overrun)
+foreach(scenario card_keeps_up overrun_high_half overrun_low_half reopen_after_overrun close_with_pending_half stale_signal_new_file)
   add_test(NAME ${scenario} COMMAND log_file_overrun_test ${scenario})
 endforeach()

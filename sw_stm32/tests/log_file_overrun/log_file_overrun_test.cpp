@@ -13,6 +13,11 @@
 //                         blocked, the file holds all data up to there.
 //   overrun_low_half      the same after a wrap-around.
 //   reopen_after_overrun  the next file is logged normally again.
+//   close_with_pending_half   close() while a full half still waits to be
+//                         written (the card was slow, e.g. in f_sync, when
+//                         a landing was detected): no data is lost.
+//   stale_signal_new_file  flush_buffer() with nothing to write (a stale
+//                         notification from the previous file) is no error.
 
 #include <stdio.h>
 #include <string.h>
@@ -179,6 +184,43 @@ static void reopen_after_overrun (void)
   check (card_holds_words (1, 3 * HALF + 2), "all words in order");
 }
 
+static void close_with_pending_half (void)
+{
+  flexible_log_file_implementation_t file (buffer, BUFFER_WORDS, sync_logger);
+  start (file);
+  write_words (file, HALF);       // low half full, the uSD task is still busy
+  write_words (file, 3);          // and the next words go to the high half
+  file.block_input ();
+  file.close ();                  // landing detected before flush_buffer() ran
+  check (card_holds_words (1, HALF + 3), "pending half and partial half written in order");
+
+  start (file);
+  write_words (file, HALF);
+  file.flush_buffer ();           // low half written in time
+  write_words (file, HALF);       // high half full and pending now,
+  write_words (file, 2);          // low half is filling again
+  file.block_input ();
+  file.close ();
+  check (card_holds_words (1, 2 * HALF + 2), "pending high half and partial low half written in order");
+}
+
+static void stale_signal_new_file (void)
+{
+  flexible_log_file_implementation_t file (buffer, BUFFER_WORDS, sync_logger);
+  start (file);
+  write_words (file, HALF);
+  file.block_input ();
+  file.close ();                  // the signal of the full half stays pending
+
+  start (file);                   // new file: the logger takes the stale signal
+  check (file.flush_buffer (), "flush without a pending half is not a failure");
+  write_words (file, HALF);
+  check (file.flush_buffer (), "next half written normally");
+  file.block_input ();
+  file.close ();
+  check (card_holds_words (1, HALF), "new file holds only its own data");
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -189,6 +231,8 @@ int main (int argc, char **argv)
       { "overrun_high_half", overrun_high_half },
       { "overrun_low_half", overrun_low_half },
       { "reopen_after_overrun", reopen_after_overrun },
+      { "close_with_pending_half", close_with_pending_half },
+      { "stale_signal_new_file", stale_signal_new_file },
     };
   for (auto &s : scenarios)
     if (all || strcmp (which, s.name) == 0)

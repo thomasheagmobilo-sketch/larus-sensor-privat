@@ -24,7 +24,18 @@ bool flexible_log_file_implementation_t::open (char *file_name)
 bool flexible_log_file_implementation_t::close( void)
 {
   file_is_open = false;
+  if( status == 0) // not open (or closed already): without a half being filled the sizes below are meaningless
+    return true;
   UINT writtenBytes = 0;
+
+  // A half that was completed but not yet written by flush_buffer() (the card
+  // was busy, e.g. in f_sync, when the logger decided to close the file) is
+  // older than the half being filled: write it first, in this order.
+  if( status & WRITING_LOW)
+    f_write( &out_file, (const char *)buffer, (second_part - buffer) * sizeof( uint32_t), &writtenBytes);
+  else if( status & WRITING_HIGH)
+    f_write( &out_file, (const char *)second_part, (buffer_end - second_part) * sizeof( uint32_t), &writtenBytes);
+
   if( status & FILLING_LOW)
     f_write( &out_file, (const char *)flexible_log_file_t::buffer, (flexible_log_file_t::write_pointer - flexible_log_file_t::buffer) * sizeof( uint32_t), &writtenBytes);
   else
@@ -116,7 +127,11 @@ bool flexible_log_file_implementation_t::flush_buffer( void)
     }
   else
     {
+      // Nothing to write: the notification was stale (it stayed pending when
+      // the previous file was closed). That is no card failure, and treating it
+      // as one stopped logging until the next power cycle.
       status &= ~(WRITING_LOW | WRITING_HIGH);
+      return true;
     }
 
   status &= ~(WRITING_LOW | WRITING_HIGH);
