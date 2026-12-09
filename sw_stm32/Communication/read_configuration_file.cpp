@@ -198,14 +198,15 @@ bool read_init_file( const char * filename)
 	{
 	  float value = my_atof( position);
 
+	  if( ! __builtin_isfinite( value))
+	    continue; // e.g. "1e39"
+
+
 	  if( persistent_parameter->is_an_angle)
 	    {
 	      value *= M_PI_F / 180.0;
-	      // map angle range
-	      while( value > M_PI_F)
-		value -= M_PI_F * 2.0f;
-	      while( value < -M_PI_F)
-		value += M_PI_F * 2.0f;
+	      // map angle range, without a loop that never ends for huge values
+	      value = remainderf( value, M_PI_F * 2.0f);
 	    }
 
 	  bool success = write_EEPROM_value( persistent_parameter->id, value);

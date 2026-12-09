@@ -88,6 +88,9 @@ bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
       {
 	float value = p.data_f[1];
 
+	if( ! __builtin_isfinite( value))
+	  return false; // never store NaN or infinity
+
 	bool success = write_EEPROM_value( id, value);
 	signal_logger_event( EEPROM_CONFIGURATION_CHANGED | (success ? (id<<8) + 0x10000 : (id<<8)) );
 
@@ -266,11 +269,9 @@ void CAN_listener_task_runnable (void*)
 		}
 	      }
 	}
-      else
-	{
-	  if ( xTaskGetTickCount () - magnetometer_last_heard > 100)
-	    update_system_state_clear (EXTERNAL_MAGNETOMETER_AVAILABLE);
-	}
+      // checked every round: other frames must not hide a silent magnetometer
+      if ( xTaskGetTickCount () - magnetometer_last_heard > 100)
+	update_system_state_clear (EXTERNAL_MAGNETOMETER_AVAILABLE);
     }
 }
 

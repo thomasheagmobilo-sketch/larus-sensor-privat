@@ -118,24 +118,24 @@ readDataFrom_MTI (MtsspInterface *device, uint8_t *buf)
   buf[0] = XBUS_PREAMBLE;
   buf[1] = XBUS_MASTERDEVICE;
 
-  if (notificationMessageSize && notificationMessageSize < DATA_BUFSIZE_BYTES)
+  if (notificationMessageSize && notificationMessageSize < DATA_BUFSIZE_BYTES - 1) // read to buf+2
     {
       device->readFromPipe (&buf[2], notificationMessageSize,
 			    XBUS_NOTIFICATION_PIPE);
     }
 
-  if (measurementMessageSize && measurementMessageSize < DATA_BUFSIZE_BYTES)
+  if (measurementMessageSize && measurementMessageSize < DATA_BUFSIZE_BYTES - 1) // read to buf+2
     {
       device->readFromPipe (&buf[2], measurementMessageSize, XBUS_MEASUREMENT_PIPE);
       if (buf[4] == 0x40 && buf[0x13] == 0x80 && buf[0x22] == 0xC0)
 	{
 	  float_word x;
 	  x.u = __REV (*(uint32_t*) (buf + 0x07 + 0));
-	  observations.acc[0] = - x.f;
+	  if (isfinite (x.f)) observations.acc[0] = - x.f;
 	  x.u = __REV (*(uint32_t*) (buf + 0x07 + 4));
-	  observations.acc[1] = x.f;
+	  if (isfinite (x.f)) observations.acc[1] = x.f;
 	  x.u = __REV (*(uint32_t*) (buf + 0x07 + 8));
-	  observations.acc[2] = - x.f;
+	  if (isfinite (x.f)) observations.acc[2] = - x.f;
 
 	  x.u = __REV (*(uint32_t*) (buf + 0x16 + 0));
 	  observations.gyro[0] = isnormal(x.f) ? - x.f : 0.0f;
@@ -145,11 +145,11 @@ readDataFrom_MTI (MtsspInterface *device, uint8_t *buf)
 	  observations.gyro[2] = isnormal(x.f) ? - x.f : 0.0f;
 
 	  x.u = __REV (*(uint32_t*) (buf + 0x25 + 0));
-	  observations.mag[0] = - x.f;
+	  if (isfinite (x.f)) observations.mag[0] = - x.f;
 	  x.u = __REV (*(uint32_t*) (buf + 0x25 + 4));
-	  observations.mag[1] = x.f;
+	  if (isfinite (x.f)) observations.mag[1] = x.f;
 	  x.u = __REV (*(uint32_t*) (buf + 0x25 + 8));
-	  observations.mag[2] = - x.f;
+	  if (isfinite (x.f)) observations.mag[2] = - x.f;
 	}
     }
 }
