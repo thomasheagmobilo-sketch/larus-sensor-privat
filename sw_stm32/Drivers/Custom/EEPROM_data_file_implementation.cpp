@@ -145,7 +145,7 @@ bool file_system_page_swap( void)
     {
       bool result = erase_sector( 0);
       ASSERT( result);
-      EEPROM_file_system <LOWEST_UNUSED_EEPROM_ID> new_data_file( (EEPROM_file_system_node *)PAGE_0_HEAD, (EEPROM_file_system_node *)(PAGE_0_HEAD+PAGE_SIZE_BYTES));
+      EEPROM_file_system <LOWEST_UNUSED_EEPROM_ID> new_data_file( (EEPROM_file_system_node *)PAGE_0_HEAD, (EEPROM_file_system_node *)(PAGE_0_HEAD+PAGE_SIZE_WORDS));
       new_data_file.import_all_data(permanent_data_file);
       result = erase_sector( 1);
       ASSERT( result);
@@ -155,7 +155,7 @@ bool file_system_page_swap( void)
     {
       bool result = erase_sector( 1);
       ASSERT( result);
-      EEPROM_file_system <LOWEST_UNUSED_EEPROM_ID> new_data_file( (EEPROM_file_system_node *)PAGE_1_HEAD, (EEPROM_file_system_node *)(PAGE_1_HEAD+PAGE_SIZE_BYTES));
+      EEPROM_file_system <LOWEST_UNUSED_EEPROM_ID> new_data_file( (EEPROM_file_system_node *)PAGE_1_HEAD, (EEPROM_file_system_node *)(PAGE_1_HEAD+PAGE_SIZE_WORDS));
       new_data_file.import_all_data(permanent_data_file);
       result = erase_sector( 0);
       ASSERT( result);
