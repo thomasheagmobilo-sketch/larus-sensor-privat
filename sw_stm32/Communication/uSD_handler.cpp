@@ -583,6 +583,19 @@ restart:
 		}
 	      }
 
+	  // The SD card fell behind and the log file blocked its input (see
+	  // flexible_log_file_implementation_t::write_block()): close it and
+	  // continue with a new file, as after a landing. The delay gives the
+	  // card a moment and the new file a different name (seconds).
+	  if( flex_file.overrun_detected())
+	    {
+	      flex_file.close();
+	      logging_active = false;
+	      fatfs_unlock();
+	      delay(1000);
+	      break;
+	    }
+
 	  // logging_paused_by_user closes the file immediately without
 	  // waiting for landing - see "Logging pause",
 	  // documentation/wlan_link.md.

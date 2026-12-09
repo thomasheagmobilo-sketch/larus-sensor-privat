@@ -16,6 +16,8 @@
 //   sd_init_below_watchdog  the SD card init and the first mount run below
 //                       WATCHDOG_TASK_PRIORITY, also after a failed init,
 //                       and logging runs at LOGGER_PRIORITY again (#323).
+//   new_file_after_overrun  the SD card fell behind the log data: the file
+//                       is closed and logging continues in a new file.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -149,9 +151,12 @@ __attribute__((constructor)) static void map_flash_staging_area (void)
 struct log_file { std::string name; unsigned opened_ms; unsigned closed_ms; uint32_t priority; };
 static std::vector<log_file> files;
 static unsigned now_ms;
+static bool log_overrun; // flexible_log_file_implementation_t blocked its input
 
+bool flexible_log_file_implementation_t::overrun_detected (void) { return log_overrun; }
 bool flexible_log_file_implementation_t::open (const char *file_name)
 {
+  log_overrun = false;
   files.push_back ({ file_name, now_ms, 0, uSD_handler_task.priority });
   return true;
 }
@@ -195,6 +200,7 @@ static bool run (const char *name, std::function<void (void)> step)
   host_airborne = false;
   sd_card_full = false;
   sd_init_failures_left = sd_init_calls = mount_calls = 0;
+  log_overrun = false;
   priority_error.clear ();
   logging_active = logging_paused_by_user = logging_force_start = false;
   logging_stopped_sd_full = false;
@@ -348,6 +354,36 @@ static bool sd_init_below_watchdog (void)
   });
 }
 
+static bool new_file_after_overrun (void)
+{
+  unsigned overrun_ms = 0;
+  return run ("new_file_after_overrun", [&] {
+    if (files.empty ())
+      {
+	if (now_ms > 5000)
+	  fail ("no log file opened within 5 s after boot");
+	return;
+      }
+    if (overrun_ms == 0 && now_ms >= files[0].opened_ms + 3000)
+      {
+	log_overrun = true; // the card fell behind, see write_block()
+	overrun_ms = now_ms;
+      }
+    if (overrun_ms == 0)
+      return;
+    if (files.size () >= 2 && logging_active)
+      {
+	if (files[0].closed_ms == 0)
+	  fail ("first file not closed");
+	if (files[0].name == files[1].name)
+	  fail ("new file has the same name");
+	pass ("new file " + after (files[1].opened_ms - overrun_ms) + " after the overrun");
+      }
+    if (now_ms > overrun_ms + 5000)
+      fail ("no new file within 5 s after the overrun");
+  });
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -361,5 +397,7 @@ int main (int argc, char **argv)
     failures += ! retry_when_sd_full ();
   if (all || strcmp (which, "sd_init_below_watchdog") == 0)
     failures += ! sd_init_below_watchdog ();
+  if (all || strcmp (which, "new_file_after_overrun") == 0)
+    failures += ! new_file_after_overrun ();
   return failures ? 1 : 0;
 }

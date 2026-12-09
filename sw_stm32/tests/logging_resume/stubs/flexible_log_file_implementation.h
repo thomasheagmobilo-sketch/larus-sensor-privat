@@ -8,4 +8,5 @@ public:
   bool flush_buffer (void) { return true; }
   bool sync_file (void) { return true; }
   void block_input (void) {}
+  bool overrun_detected (void);
 };

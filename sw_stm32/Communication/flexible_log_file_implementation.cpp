@@ -12,9 +12,10 @@ bool flexible_log_file_implementation_t::open (char *file_name)
   fresult = f_open (&out_file, (const TCHAR*)file_name, FA_CREATE_ALWAYS | FA_WRITE);
   if( fresult == FR_OK)
     {
-      file_is_open = true;
       write_pointer = buffer;
       status = FILLING_LOW;
+      overrun = false;
+      file_is_open = true; // last: the communicator task may append right away
       return true;
     }
   return false;
@@ -128,14 +129,26 @@ bool flexible_log_file_implementation_t::write_block (uint32_t *p_data,
 {
   bool need_to_signal = false;
 
+  if (overrun) // the rest of a record after an overrun
+    return false;
+
   while (size_words--)
     {
 
       *write_pointer++ = *p_data++;
 
+      // The half to be filled next must have been written to the SD card.
+      // If not, the card is too slow (a latency peak): block the input
+      // instead of an ASSERT, which used to reset the sensor in flight.
+      // write_pointer stays at the end of the full half, close() writes it
+      // after the pending half, the logger then starts a new file.
       if (write_pointer >= buffer_end)
 	{
-	  ASSERT(not (status & WRITING_LOW))
+	  if (status & WRITING_LOW)
+	    {
+	      handle_overrun ();
+	      break;
+	    }
 
 	  write_pointer = buffer;
 
@@ -147,7 +160,11 @@ bool flexible_log_file_implementation_t::write_block (uint32_t *p_data,
 	}
       else if (write_pointer == second_part)
 	{
-	  ASSERT(not (status & WRITING_HIGH));
+	  if (status & WRITING_HIGH)
+	    {
+	      handle_overrun ();
+	      break;
+	    }
 
 	  status &= ~FILLING_LOW;
 	  status |= FILLING_HIGH;
@@ -161,5 +178,12 @@ bool flexible_log_file_implementation_t::write_block (uint32_t *p_data,
   if (need_to_signal)
     signal ();
 
-  return true;
+  return not overrun;
+}
+
+void flexible_log_file_implementation_t::handle_overrun (void)
+{
+  overrun = true;
+  ++overrun_count;
+  block_input ();
 }

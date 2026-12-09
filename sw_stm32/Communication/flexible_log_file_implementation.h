@@ -17,7 +17,9 @@ public:
     file_is_open( false),
     status( FILLING_LOW),
     second_part ( buffer + size_words / 2),
-    signal( _signal)
+    signal( _signal),
+    overrun( false),
+    overrun_count( 0)
   {
   }
 
@@ -51,6 +53,17 @@ public:
 
   bool write_block( uint32_t * begin, uint32_t size_words);
 
+  //! true if the SD card fell behind and input has been blocked, see
+  //! write_block(); cleared by open()
+  bool overrun_detected( void)
+  {
+    return overrun;
+  }
+  unsigned get_overrun_count( void)
+  {
+    return overrun_count;
+  }
+
 private:
   enum {
     FILLING_LOW=1,
@@ -60,11 +73,14 @@ private:
   };
 
   void wrap_around( void);
+  void handle_overrun( void);
   FIL out_file;
   bool file_is_open;
   uint32_t status;
   uint32_t *second_part;
   FPTR signal;
+  bool overrun;
+  unsigned overrun_count; // since start-up
 #if ANALYZE_WRITE_PERFORMANCE
   int used_size;
 #endif
