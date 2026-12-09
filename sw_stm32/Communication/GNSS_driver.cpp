@@ -175,6 +175,7 @@ void USART_3_runnable (void *GNSS_type)
       if (result != HAL_OK)
 	{
 	  HAL_UART_Abort (&huart3);
+	  delay( 10); // do not spin and starve lower priorities
 	  continue;
 	}
       // wait for half transfer interrupt

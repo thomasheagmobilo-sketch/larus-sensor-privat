@@ -110,6 +110,7 @@ void USART_4_runnable(void*)
       if( result != HAL_OK)
 	{
 	  HAL_UART_Abort (&huart4);
+	  delay( 10); // do not spin and starve lower priorities
 	  continue;
 	}
       uint32_t pulNotificationValue;
