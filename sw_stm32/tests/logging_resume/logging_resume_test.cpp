@@ -13,6 +13,9 @@
 //                       the flight is logged (d9f1e88).
 //   retry_when_sd_full  a full card blocks logging; once there is room
 //                       again, logging starts (re-check every ~10 s).
+//   sd_init_below_watchdog  the SD card init and the first mount run below
+//                       WATCHDOG_TASK_PRIORITY, also after a failed init,
+//                       and logging runs at LOGGER_PRIORITY again (#323).
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,7 +55,28 @@ uint8_t firmware_SHA256_digest[32];
 
 static bool sd_card_full;
 
-HAL_StatusTypeDef HAL_SD_Init (SD_HandleTypeDef *) { return HAL_OK; }
+extern RestrictedTask uSD_handler_task;
+static unsigned sd_init_failures_left; // HAL_SD_Init() fails this often first
+static unsigned sd_init_calls, mount_calls;
+static std::string priority_error; // first priority violation seen
+
+static void check_priority_below_watchdog (const char *what)
+{
+  if (uSD_handler_task.priority >= WATCHDOG_TASK_PRIORITY && priority_error.empty ())
+    priority_error = std::string (what) + " at priority " + std::to_string (uSD_handler_task.priority);
+}
+
+HAL_StatusTypeDef HAL_SD_Init (SD_HandleTypeDef *)
+{
+  ++sd_init_calls;
+  check_priority_below_watchdog ("HAL_SD_Init()");
+  if (sd_init_failures_left > 0)
+    {
+      --sd_init_failures_left;
+      return HAL_ERROR;
+    }
+  return HAL_OK;
+}
 HAL_StatusTypeDef HAL_SD_DeInit (SD_HandleTypeDef *) { return HAL_OK; }
 bool BSP_PlatformIsDetected (void) { return true; }
 
@@ -69,6 +93,13 @@ FRESULT f_stat (const char *path, FILINFO *info)
     }
   return FR_NO_FILE; // no "eeprom" entry: the handler writes its EEPROM dump
 }
+FRESULT f_opendir (DIR *, const char *) // the mount on the first access
+{
+  ++mount_calls;
+  check_priority_below_watchdog ("first mount");
+  return FR_OK;
+}
+FRESULT f_closedir (DIR *) { return FR_OK; }
 FRESULT f_getfree (const char *, DWORD *free_clusters, FATFS **fs)
 {
   static FATFS volume = { 64, 512 }; // 32 KiB clusters
@@ -115,13 +146,13 @@ __attribute__((constructor)) static void map_flash_staging_area (void)
 
 // ---- log files ------------------------------------------------------------
 
-struct log_file { std::string name; unsigned opened_ms; unsigned closed_ms; };
+struct log_file { std::string name; unsigned opened_ms; unsigned closed_ms; uint32_t priority; };
 static std::vector<log_file> files;
 static unsigned now_ms;
 
 bool flexible_log_file_implementation_t::open (const char *file_name)
 {
-  files.push_back ({ file_name, now_ms, 0 });
+  files.push_back ({ file_name, now_ms, 0, uSD_handler_task.priority });
   return true;
 }
 void flexible_log_file_implementation_t::close (void)
@@ -163,6 +194,8 @@ static bool run (const char *name, std::function<void (void)> step)
   now_ms = 0;
   host_airborne = false;
   sd_card_full = false;
+  sd_init_failures_left = sd_init_calls = mount_calls = 0;
+  priority_error.clear ();
   logging_active = logging_paused_by_user = logging_force_start = false;
   logging_stopped_sd_full = false;
   memset ((void *) &coordinates, 0, sizeof coordinates);
@@ -288,6 +321,33 @@ static bool retry_when_sd_full (void)
   });
 }
 
+static bool sd_init_below_watchdog (void)
+{
+  bool first = true;
+  return run ("sd_init_below_watchdog", [&] {
+    if (first)
+      {
+	first = false;
+	sd_init_failures_left = 2; // a slow card: two failed inits, then OK
+      }
+    if (! priority_error.empty ())
+      fail (priority_error + ", not below WATCHDOG_TASK_PRIORITY");
+    if (files.empty ())
+      {
+	if (now_ms > 10000)
+	  fail ("no log file opened within 10 s after boot");
+	return;
+      }
+    if (sd_init_calls != 3 || mount_calls != 1)
+      fail (std::to_string (sd_init_calls) + " inits and " + std::to_string (mount_calls)
+	    + " mounts, expected 3 and 1");
+    if (files[0].priority != LOGGER_PRIORITY)
+      fail ("logging at priority " + std::to_string (files[0].priority)
+	    + ", expected LOGGER_PRIORITY");
+    pass ("3 inits and the mount below the watchdog, logging at LOGGER_PRIORITY");
+  });
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -299,5 +359,7 @@ int main (int argc, char **argv)
     failures += ! resume_at_takeoff ();
   if (all || strcmp (which, "retry_when_sd_full") == 0)
     failures += ! retry_when_sd_full ();
+  if (all || strcmp (which, "sd_init_below_watchdog") == 0)
+    failures += ! sd_init_below_watchdog ();
   return failures ? 1 : 0;
 }

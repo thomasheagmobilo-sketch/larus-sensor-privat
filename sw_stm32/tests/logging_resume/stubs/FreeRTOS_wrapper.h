@@ -25,12 +25,14 @@ class Semaphore { public: void signal (void) {} };
 class RestrictedTask
 {
 public:
-  RestrictedTask (const TaskParameters_t &) {}
-  RestrictedTask (void (*)(void *), const char *, uint32_t, void *, uint32_t) {}
-  void set_priority (uint32_t) {}
+  RestrictedTask (const TaskParameters_t &p) : priority (p.priority & ~portPRIVILEGE_BIT) {}
+  RestrictedTask (void (*)(void *), const char *, uint32_t, void *, uint32_t prio)
+    : priority (prio & ~portPRIVILEGE_BIT) {}
+  void set_priority (uint32_t p) { priority = p; }
   void notify_give (void) {}
   void notify_give_from_ISR (void) {}
   void resume_from_ISR (void) {}
   void suspend (void) {}
   TaskHandle_t get_handle (void) { return this; }
+  uint32_t priority; // last priority set, for the tests
 };

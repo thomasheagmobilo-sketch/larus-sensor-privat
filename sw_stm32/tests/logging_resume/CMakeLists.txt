@@ -1,4 +1,5 @@
-# Host test: logging pause and resume in uSD_handler.cpp (#302).
+# Host test: logging pause and resume in uSD_handler.cpp (#302), SD init
+# priority (#323).
 # Linux only: the test maps the flash staging area at its fixed address.
 #
 #   cmake -S sw_stm32/tests/logging_resume -B build/logging_resume_test
@@ -52,6 +53,6 @@ set_source_files_properties("${HANDLER}" PROPERTIES COMPILE_OPTIONS -Wno-int-to-
 target_link_libraries(logging_resume_test PRIVATE m)
 
 enable_testing()
-foreach(scenario resume_after_stop resume_at_takeoff retry_when_sd_full)
+foreach(scenario resume_after_stop resume_at_takeoff retry_when_sd_full sd_init_below_watchdog)
   add_test(NAME ${scenario} COMMAND logging_resume_test ${scenario})
 endforeach()

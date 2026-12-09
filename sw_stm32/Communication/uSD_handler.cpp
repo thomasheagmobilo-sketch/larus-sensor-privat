@@ -335,12 +335,33 @@ restart:
     }
 
   delay(500); // ensure that there is some wait time after inserting a sd-card
+
+  // The card power-up (ACMD41 busy loop in SD_PowerON()) runs for tens of
+  // ms without yielding; above WATCHDOG_TASK_PRIORITY that starves the
+  // watchdog task into a WWDG reset (#323). Same pattern as the flash
+  // programming loop in uSD_helpers.cpp. Every wait in the HAL init is
+  // bounded and a failed init retries via restart.
+  uSD_handler_task.set_priority (WATCHDOG_TASK_PRIORITY - 1);
   HAL_StatusTypeDef hresult = HAL_SD_Init (&hsd);
   if( hresult != HAL_OK)
-    goto restart;
+    {
+      uSD_handler_task.set_priority (LOGGER_PRIORITY);
+      goto restart;
+    }
 
   FRESULT fresult;
   fresult = f_mount (&fatfs, "", 0);
+  if (fresult == FR_OK)
+    {
+      // f_mount(..., 0) defers the mount to the first file access, whose
+      // disk_initialize() -> BSP_SD_Init() runs HAL_SD_Init() once more.
+      // Mount now, still below the watchdog; a card without a file system
+      // is handled by the later file accesses as before.
+      DIR root;
+      if (f_opendir (&root, "") == FR_OK)
+	f_closedir (&root);
+    }
+  uSD_handler_task.set_priority (LOGGER_PRIORITY);
 
   if (fresult != FR_OK)
     {
