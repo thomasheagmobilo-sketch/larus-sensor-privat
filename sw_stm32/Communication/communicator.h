@@ -38,6 +38,7 @@ extern state_vector_t state_vector;
 
 extern RestrictedTask communicator_task;
 extern Queue < communicator_command_t> communicator_command_queue;
+extern reminder_flag sensor_orientation_changed; //!< SensTilt_* changed in the EEPROM
 
 static inline bool is_airborne (void)
 {

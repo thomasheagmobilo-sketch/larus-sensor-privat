@@ -96,6 +96,11 @@ bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
 	  {
 	    switch( id)
 	    {
+	      case SENS_TILT_ROLL:
+	      case SENS_TILT_PITCH:
+	      case SENS_TILT_YAW:
+		  sensor_orientation_changed.set(); // applied by the communicator
+		break;
 	      case VARIO_TC:
 	      case VARIO_P_TC:
 	      case VARIO_INT_TC:

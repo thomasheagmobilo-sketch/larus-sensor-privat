@@ -67,6 +67,7 @@ COMMON GNSS_type GNSS ( coordinates);
 #endif
 
 COMMON Queue < communicator_command_t> communicator_command_queue(2);
+COMMON reminder_flag sensor_orientation_changed;
 
 extern RestrictedTask NMEA_task;
 extern RestrictedTask communicator_task;
@@ -251,6 +252,16 @@ communicator_runnable (void*)
 	     report_horizon_avalability ();
 	     write_configuration_data_now.set();
 	   }
+	}
+
+      // new sensor tilt angles (#249): set up the sensor mapping and the
+      // attitude again, as after the SET_SENSOR_ROTATION command
+      if( sensor_orientation_changed.test_and_reset())
+	{
+	  organizer.initialize_before_measurement ();
+	  organizer.initialize_after_first_measurement (coordinates, observations);
+	  report_horizon_avalability ();
+	  write_configuration_data_now.set();
 	}
 
       bool significant_configuration_change = organizer.manage_attitude_setup_in_progress( coordinates, observations);
