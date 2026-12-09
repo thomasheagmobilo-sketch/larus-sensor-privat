@@ -15,6 +15,9 @@
 //                        and does not take them from the following lines.
 //   crlf                 Windows line ends.
 //   read_error           a read error: the file is not reported as used.
+//   longer_name          a name that only starts with a parameter name
+//                        (find_parameter_from_name() compares prefixes) is
+//                        not taken for that parameter.
 
 #include <stdio.h>
 #include <string.h>
@@ -219,6 +222,13 @@ static void read_error (void)
   check (! read_init_file ("larus_sensor_config.ini"), "empty file not used");
 }
 
+static void longer_name (void)
+{
+  check (load ("Vario_TCX = 3\nWind_TC_old = 4\nVario_TC2=5\nWind_TC = 6\n"), "file used");
+  check_not_written (VARIO_TC);
+  check_value (WIND_TC, 6.0f);
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -231,6 +241,7 @@ int main (int argc, char **argv)
       { "horizon_in_one_line", horizon_in_one_line },
       { "crlf", crlf },
       { "read_error", read_error },
+      { "longer_name", longer_name },
     };
   for (auto &s : scenarios)
     if (all || strcmp (which, s.name) == 0)
