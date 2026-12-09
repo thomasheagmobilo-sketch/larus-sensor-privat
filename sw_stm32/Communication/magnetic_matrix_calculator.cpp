@@ -17,7 +17,7 @@ COMMON Queue <bool> calculation_request( 4);
 
 void trigger_compass_calibrator_3D_calculation( bool use_external_magnetometer)
 {
-  calculation_request.send( use_external_magnetometer);
+  calculation_request.send( use_external_magnetometer, NO_WAIT); // never block the 100 Hz Communicator; a dropped request only delays calibration
 }
 
 static void magnetic_calculator_runnable ( void *)
