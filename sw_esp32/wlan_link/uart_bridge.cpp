@@ -178,7 +178,8 @@ static void handleBluetoothBridge (void)
       while (COM[num]->available () && (uartToNetLen[num] < BUFFER_SIZE - 1))
         uartToNetBuf[num][uartToNetLen[num]++] = COM[num]->read ();
 
-      COM[1]->write (uartToNetBuf[num], uartToNetLen[num]); // echo to RS232 output
+      if (num != 1) // not back to the RS232 port it came from
+        COM[1]->write (uartToNetBuf[num], uartToNetLen[num]); // echo to RS232 output
       // non-blocking: if btTxTask is behind (stalled peer), drop this chunk
       if (btRunning && SerialBT.hasClient ())
         xRingbufferSend (btTxRingbuf, uartToNetBuf[num], uartToNetLen[num], 0);
@@ -269,7 +270,8 @@ void handleUartBridge (void)
           // this data to the network; COM[1] (RS232) still gets it since
           // that's a real hardware output some external device may depend
           // on, not a debug console.
-          COM[1]->write (uartToNetBuf[num], uartToNetLen[num]); // echo to RS232 output
+          if (num != 1) // not back to the RS232 port it came from
+            COM[1]->write (uartToNetBuf[num], uartToNetLen[num]); // echo to RS232 output
         }
     }
 }
