@@ -35,4 +35,18 @@ void wlan_link_handler_runnable (void *);
 // this pin).
 void wlan_link_cs_edge (void);
 
+//!< Bytes to receive after a request header: payload_length plus the
+//!< trailing CRC32 (trailer_bytes) of UPLOAD_CHUNK / CAN_EXCHANGE. False if
+//!< that doesn't fit into buffer_size. Checked before adding: the header
+//!< comes from the ESP32, and payload_length + 4 wraps around for
+//!< payload_length > 0xfffffffb (tests/wlan_rx_length).
+static inline bool wlan_link_rx_length (uint32_t payload_length, uint32_t trailer_bytes,
+					uint32_t buffer_size, uint32_t &bytes_to_receive)
+{
+  if ((trailer_bytes > buffer_size) || (payload_length > buffer_size - trailer_bytes))
+    return false;
+  bytes_to_receive = payload_length + trailer_bytes;
+  return true;
+}
+
 #endif /* COMMUNICATION_WLAN_LINK_HANDLER_H_ */

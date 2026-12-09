@@ -1762,9 +1762,9 @@ void wlan_link_handler_runnable (void*)
 
       bool carries_trailing_crc32 = (header.frame_type == WLAN_FRAME_UPLOAD_CHUNK)
 	  || (header.frame_type == WLAN_FRAME_CAN_EXCHANGE);
-      uint32_t bytes_to_receive = header.payload_length + (carries_trailing_crc32 ? 4u : 0u);
-
-      if (bytes_to_receive > sizeof(rx_payload_buffer))
+      uint32_t bytes_to_receive = 0;
+      if (! wlan_link_rx_length (header.payload_length, carries_trailing_crc32 ? 4u : 0u,
+				 sizeof(rx_payload_buffer), bytes_to_receive))
 	{
 	  // no response is sent on this path, so PA8 needs to be raised here explicitly
 	  HAL_GPIO_WritePin (WLAN_LINK_READY_GPIO_Port, WLAN_LINK_READY_Pin, GPIO_PIN_SET);
