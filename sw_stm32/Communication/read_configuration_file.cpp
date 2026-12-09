@@ -48,62 +48,74 @@ bool is_number_start( char c)
   return (( c >= '0') && ( c <='9')) || ( c =='-') || ( c =='+');
 }
 
+//! Reads a text file line by line. Each line is returned zero-terminated,
+//! so a parser can never run into the next line. Only the first
+//! LINE_BUFLEN-2 characters of a line are returned, the rest of a longer
+//! line is skipped (comments only, a parameter line is much shorter).
+//! There is no limit on the file size.
 class ASCII_file_reader
 {
-  enum { BUFLEN = 512 *2};
+  enum { LINE_BUFLEN = 128};
 public:
   ASCII_file_reader( char * filename)
-    : current(0),
-      end(0),
-      eof(true)
+    : is_open( false),
+      line_pending( false)
   {
     FRESULT fresult;
     fresult = f_open(&infile, filename, FA_READ);
     if( fresult != FR_OK)
       return;
 
-    UINT bytesread;
-    fresult = f_read(&infile, file_buffer, BUFLEN-1, &bytesread);
-    f_close( &infile);
+    is_open = true;
+    line_pending = fetch_line();
+  }
 
-    if( (fresult != FR_OK) || (bytesread == 0) || bytesread == BUFLEN-1)
-      {
-	eof=true;
-	return;
-      }
-
-    end = file_buffer + bytesread;
-    *end++ = 0; // just to be sure
-    current = file_buffer;
-    eof=false;
+  ~ASCII_file_reader( void)
+  {
+    if( is_open)
+      f_close( &infile);
   }
 
   // return true if next line read, false if EOF
   bool read_line( char * &target)
   {
-    if( eof)
+    if( ! line_pending && ! fetch_line())
       return false;
-    target = current;
-
-    while( (current < end) && (*current != '\n'))
-      ++current;
-
-    while( (current < end) && (*current <= ' '))
-      ++current;
-
-    eof = current >= end;
+    line_pending = false;
+    target = line;
     return true;
   }
-  bool is_eof( void)
+  bool is_eof( void) // before the first read_line(): file missing or empty
   {
-    return eof;
+    return ! line_pending;
+  }
+  bool read_error( void)
+  {
+    return is_open && (f_error( &infile) != 0);
   }
 private:
+  bool fetch_line( void)
+  {
+    if( f_gets( line, LINE_BUFLEN, &infile) == 0)
+      return false;
+
+    if( ! ends_with_newline( line))
+      {
+	char rest[16]; // skip the rest of a line too long for the buffer
+	while( (f_gets( rest, sizeof( rest), &infile) != 0) && ! ends_with_newline( rest))
+	  ;
+      }
+    return true;
+  }
+  static bool ends_with_newline( const char * text)
+  {
+    size_t length = strlen( text);
+    return (length == 0) || (text[length-1] == '\n'); // empty: a NUL byte, not a long line
+  }
   FIL infile;
-  char file_buffer[BUFLEN];
-  char * current;
-  char * end;
-  bool eof;
+  char line[LINE_BUFLEN];
+  bool is_open;
+  bool line_pending;
 };
 
 bool read_init_file( const char * filename)
@@ -201,5 +213,6 @@ bool read_init_file( const char * filename)
 	}
     }
 
-  return true;
+  // a read error: don't report the file as used, it is read again next boot
+  return ! file_reader.read_error();
 }
