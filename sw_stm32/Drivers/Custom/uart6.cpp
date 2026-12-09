@@ -23,6 +23,7 @@
  **************************************************************************/
 #include "system_configuration.h"
 #include "uart6.h"
+#include "usart_1_driver.h"
 #include "my_assert.h"
 #include "FreeRTOS_wrapper.h"
 
@@ -33,6 +34,7 @@
 
 static COMMON QueueHandle_t UART6_CPL_Message_Id = NULL;
 static COMMON QueueHandle_t UART6_Rx_Queue = NULL;
+COMMON volatile uint32_t UART6_rx_dropped = 0; //!< bytes lost because the receive queue was full
 
 static uint8_t uart6_rx_byte = 0; //
 void UART6_Init(void)
@@ -117,16 +119,23 @@ void UART6_RxCpltCallback(void)
   /*Get Byte and enable interrupt again*/
   queue_status = xQueueSendFromISR(UART6_Rx_Queue, &uart6_rx_byte, &xHigherPriorityTaskWokenByPost);
   HAL_UART_Receive_IT(&huart6, &uart6_rx_byte, 1);
-  ASSERT(pdTRUE == queue_status);
+  if (pdTRUE != queue_status) // full queue: drop the byte instead of resetting the sensor
+    ++UART6_rx_dropped;
 
   portYIELD_FROM_ISR(xHigherPriorityTaskWokenByPost);
 }
 
 
 
+//!< An overrun error ends the interrupt driven reception of that UART (HAL:
+//!< UART_EndRxTransfer()). This callback used to be empty, so USART1 (NMEA input)
+//!< and USART6 (Bluetooth) received nothing any more until the next reset.
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
-
+  if (huart->Instance == USART6)
+    HAL_UART_Receive_IT(&huart6, &uart6_rx_byte, 1);
+  else if (huart->Instance == USART1)
+    UART1_RestartReception();
 }
 
 void HAL_UART_AbortCpltCallback(UART_HandleTypeDef *huart)

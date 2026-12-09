@@ -33,6 +33,7 @@ COMMON DMA_HandleTypeDef hdma_USART_1_TX;
 
 static COMMON uint8_t uart1_rx_byte = 0;
 static COMMON QueueHandle_t UART1_Rx_Queue = NULL;
+COMMON volatile uint32_t UART1_rx_dropped = 0; //!< bytes lost because the receive queue was full
 #define UART1_RX_QUEUE_SIZE 128
 #if RUN_USART_1_TEST
 COMMON static TaskHandle_t USART_1_task_ID = NULL;
@@ -139,6 +140,13 @@ extern "C" void USART1_IRQHandler (void)
   HAL_UART_IRQHandler (&huart1);
 }
 
+//!< An overrun error ends the interrupt driven reception (HAL: UART_EndRxTransfer()),
+//!< nothing would be received any more: called from HAL_UART_ErrorCallback()
+void UART1_RestartReception(void)
+{
+  HAL_UART_Receive_IT(&huart1, &uart1_rx_byte, 1); // HAL_BUSY (and no effect) if reception is still running
+}
+
 void UART1_RxCpltCallback(void)
 {
   BaseType_t xHigherPriorityTaskWokenByPost = pdFALSE;
@@ -147,7 +155,11 @@ void UART1_RxCpltCallback(void)
   /*Get Byte and enable interrupt again*/
   queue_status = xQueueSendFromISR(UART1_Rx_Queue, &uart1_rx_byte, &xHigherPriorityTaskWokenByPost);
   HAL_UART_Receive_IT(&huart1, &uart1_rx_byte, 1);
-  ASSERT(pdTRUE == queue_status);
+  // A full queue (the consumer is blocked, e.g. waiting for the CAN pipeline
+  // right after boot) must not reset the sensor in flight: drop the byte. The
+  // NMEA parser resynchronizes at the next '$'.
+  if (pdTRUE != queue_status)
+    ++UART1_rx_dropped;
 
   portYIELD_FROM_ISR(xHigherPriorityTaskWokenByPost);
 }

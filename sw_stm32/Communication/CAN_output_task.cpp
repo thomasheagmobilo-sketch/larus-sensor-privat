@@ -27,7 +27,9 @@
 #include "communicator.h"
 #include "system_state.h"
 
-COMMON Queue <CANpacket> CAN_pipeline( 5);
+// 16: right after boot the CAN task drains the queue only after a delay of 5 s,
+// while a connected XCSoar may already send its settings ($PLARS,H,...)
+COMMON Queue <CANpacket> CAN_pipeline( 16);
 
 bool CAN_enqueue( const CANpacket &p, unsigned max_delay)
 {
