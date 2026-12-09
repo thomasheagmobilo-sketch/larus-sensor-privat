@@ -1366,6 +1366,21 @@ static void handleRoot (void)
   server.send_P (200, "text/html", PAGE_HTML);
 }
 
+//! escape a string for use inside a JSON string literal
+static String jsonEscape (const String &in)
+{
+  String out;
+  for (unsigned i = 0; i < in.length (); ++i)
+    {
+      char c = in[i];
+      if (c == '"' || c == '\\')
+        out += '\\';
+      if ((unsigned char) c >= 0x20)
+        out += c;
+    }
+  return out;
+}
+
 static void handleStatus (void)
 {
   wlan_link_status_payload_t status;
@@ -1390,7 +1405,7 @@ static void handleStatus (void)
   String json = "{\"wifi\":{";
   json += "\"mode\":\"" + String (sta ? "sta" : "ap") + "\"";
   json += ",\"staConfigured\":" + flag (wifiConfigStaConfigured ());
-  json += ",\"staSsid\":\"" + wifiConfigStaSsid () + "\"";
+  json += ",\"staSsid\":\"" + jsonEscape (wifiConfigStaSsid ()) + "\"";
   json += ",\"alwaysOn\":" + flag (wifiConfigAlwaysOn ());
   json += ",\"ip\":\"" + (sta ? WiFi.localIP () : WiFi.softAPIP ()).toString () + "\"";
   // 2-digit year as D_GNSS_coordinates_t::year, all zero without a GNSS fix
@@ -1628,8 +1643,11 @@ static void handleFileDownload (void)
           failed = true;
           break;
         }
-      if (validBytes == 0)
-        break; // shouldn't happen before fileSize bytes are accounted for, but don't spin forever
+      if (validBytes == 0) // shouldn't happen before fileSize, but don't spin forever
+        {
+          failed = true; // short file: close the connection like any other failure
+          break;
+        }
 
       server.sendContent ((const char *) downloadChunkBuffer, validBytes);
       bytesSent += validBytes;

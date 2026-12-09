@@ -65,6 +65,7 @@ static unsigned long lastExchangeMs;
 static unsigned long linkRetryAtMs;
 static unsigned long sendHoldUntilMs; //!< after RATE_LIMITED: let the STM32's token bucket refill
 static bool linkBackoff;
+static bool sendHold; //!< sendHoldUntilMs is only valid while set (millis() wraps)
 static bool morePending;
 
 void setupCanBridge (void)
@@ -354,7 +355,9 @@ static void deliverFrames (const wlan_link_can_frame_t *frames, unsigned count)
 static void exchangeWithStm32 (void)
 {
   unsigned toSend = sendQueueCount < WLAN_LINK_CAN_MAX_SEND ? sendQueueCount : WLAN_LINK_CAN_MAX_SEND;
-  if ((long) (millis () - sendHoldUntilMs) < 0)
+  if (sendHold && ((long) (millis () - sendHoldUntilMs) >= 0))
+    sendHold = false;
+  if (sendHold)
     toSend = 0; // rate limited a moment ago: only poll for captured frames
   for (unsigned i = 0; i < toSend; ++i)
     exchangeSend[i] = sendQueue[(sendQueueHead + i) % CAN_BRIDGE_SEND_QUEUE];
@@ -385,6 +388,7 @@ static void exchangeWithStm32 (void)
       sendQueueHead = (sendQueueHead + CAN_BRIDGE_SEND_QUEUE - response.rejected) % CAN_BRIDGE_SEND_QUEUE;
       sendQueueCount += response.rejected;
       sendHoldUntilMs = millis () + CAN_BRIDGE_POLL_INTERVAL_MS;
+      sendHold = true;
     }
   deliverFrames (exchangeCaptured, response.frame_count);
 }
@@ -429,7 +433,7 @@ void handleCanBridge (void)
         }
       linkBackoff = false;
     }
-  bool sendDue = (sendQueueCount > 0) && ((long) (now - sendHoldUntilMs) >= 0);
+  bool sendDue = (sendQueueCount > 0) && (! sendHold || ((long) (now - sendHoldUntilMs) >= 0));
   if (morePending || sendDue || ((now - lastExchangeMs) >= CAN_BRIDGE_POLL_INTERVAL_MS))
     exchangeWithStm32 ();
 }

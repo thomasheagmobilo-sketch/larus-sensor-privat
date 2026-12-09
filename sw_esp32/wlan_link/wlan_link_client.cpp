@@ -433,7 +433,9 @@ bool WlanLinkClient::exchangeOnce (uint8_t frameType, uint32_t sequenceNo,
       // Header CRC passed, so payload_length itself is trustworthy here -
       // drain exactly what the STM32 actually armed instead of just the
       // (smaller) capacity we can't fit it in.
-      drainResponseBytes (bytesToRead);
+      // never clock out more than any real response could hold: a header that
+      // passes the CRC16 by chance could otherwise stall the loop for minutes
+      drainResponseBytes (bytesToRead < 8192u ? bytesToRead : 8192u);
       deassertChipSelect ();
       WLAN_LOG_RAW_RESPONSE_HEADER ();
       WLAN_LOG ("[WLAN] frame 0x%02X seq=%lu: response payload too big (%lu bytes, capacity %u) - treating as transport failure\n",
@@ -493,6 +495,13 @@ bool WlanLinkClient::exchangeOnce (uint8_t frameType, uint32_t sequenceNo,
   if (! isHighVolumeFrame (frameType))
     WLAN_LOG ("[WLAN] frame 0x%02X seq=%lu: OK, response 0x%02X payloadLen=%lu\n",
                     frameType, (unsigned long) sequenceNo, respHeaderOut.frame_type, (unsigned long) respHeaderOut.payload_length);
+
+  if (respHeaderOut.sequence_no != sequenceNo)
+    {
+      WLAN_LOG ("[WLAN] frame 0x%02X seq=%lu: stale response (seq=%lu)\n",
+                    frameType, (unsigned long) sequenceNo, (unsigned long) respHeaderOut.sequence_no);
+      return false; // never accept the answer to an earlier request
+    }
 
   // NACK reason byte, decoded here rather than left to each caller - this
   // is the one piece of information that actually distinguishes *why* the
@@ -735,6 +744,12 @@ bool WlanLinkClient::downloadChunk (uint32_t chunkIndex, uint8_t *dataOut, uint3
   uint32_t dataLen = chunkHeader.valid_bytes;
   if (dataLen > WLAN_LINK_CHUNK_SIZE)
     return false; // malformed - shouldn't happen, guard against a bad read anyway
+
+  // the request payload has no CRC: a corrupted index returns another chunk
+  // with a valid CRC32, which would silently corrupt the downloaded file
+  if ((chunkHeader.chunk_index != chunkIndex)
+      || (respHeader.payload_length != sizeof(chunkHeader) + dataLen))
+    return false;
 
   const uint8_t *data = respBuf + sizeof(chunkHeader);
   const uint32_t *trailer = (const uint32_t *) (data + dataLen);
