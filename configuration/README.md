@@ -36,7 +36,11 @@ The following parameters are necessary if the system is equipped with a D-GNSS r
 - ANT_SLAVE_RIGHT: Lateral offset in the direction of the pitch axis between the main and secondary antennas in [m]. The value must be positive if the secondary antenna is further to the right in the direction of flight.
 
 #### Horizon Attitude Data
-Some competitions do not allow to use a system which provides AHRS Horizon data. Thus the ouput of this data (via NMEA and CAN) can be disabled via the Horizon_active parameter. Set it to
-- 0.0 for disabled horizon attitude data (Competition mode)
-- 1.0 for enabled horizon attitude data (Default value)
+Some competitions do not allow to use a system which provides AHRS Horizon data. Thus the output of this data (via NMEA and CAN) can be blocked until a given date via the HorizBlockUntil parameter, e.g. for the duration of a competition:
+- HorizBlockUntil = 2026-07-31 blocks the horizon attitude data up to and including July 31, 2026 (GNSS date).
+- The default 2000-01-01 means: not blocked.
+- A date earlier than the one already stored is ignored, so a block can't be shortened via the configuration file. When the date has passed, the sensor resets the parameter to the default.
+- While a block is set and the GNSS has no fix (no date known), the horizon attitude data is not output.
+
+The former parameter Horizon_active (0.0 / 1.0) is no longer supported and is ignored.
 
