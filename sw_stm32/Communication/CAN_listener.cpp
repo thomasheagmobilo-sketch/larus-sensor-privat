@@ -105,6 +105,7 @@ bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
 	      case VARIO_P_TC:
 	      case VARIO_INT_TC:
 	      case WIND_TC:
+	      case MEAN_WIND_TC:
 		  communicator_command_queue.send( TIME_CONSTANT_CHANGED, 1);
 		break;
 	      case ANT_BASELENGTH:
