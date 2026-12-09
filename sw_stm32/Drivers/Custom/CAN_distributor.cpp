@@ -30,6 +30,7 @@
 #define CAN_LIST_SIZE 10
 
 COMMON CAN_distributor_entry CAN_distributor_list[CAN_LIST_SIZE];
+COMMON volatile uint32_t CAN_distribute_dropped = 0; //!< frames a subscriber queue could not take
 
 bool subscribe_CAN_messages( const CAN_distributor_entry &that)
 {
@@ -52,8 +53,9 @@ static inline void distribute_CAN_packet(const CANpacket &p)
 	return;
       if( (p.id & CAN_distributor_list[i].ID_mask) == CAN_distributor_list[i].ID_value)
 	{
-	bool ok = CAN_distributor_list[i].queue->send( p, NO_WAIT);
-	ASSERT( ok);
+	// a subscriber that does not keep up loses the frame; it must not reset the sensor
+	if( ! CAN_distributor_list[i].queue->send( p, NO_WAIT))
+	  ++CAN_distribute_dropped;
 	}
     }
 }

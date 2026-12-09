@@ -28,6 +28,8 @@
 #include "candriver.h"
 #include "CAN_bridge.h"
 
+COMMON volatile uint32_t CAN_RX_dropped = 0; //!< frames lost because the RX queue was full (RX interrupt)
+
 #include "stm32f4xx_hal.h"
 #include "stm32f4xx_hal_can.h"
 #include "stm32f4xx_hal_cortex.h"
@@ -110,9 +112,10 @@ namespace CAN_driver_ISR
 	msg.data_w[1] = CANx->sFIFOMailBox[0].RDHR;
 
 	bool result = CAN_driver.RX_queue.send_from_ISR (msg);
-#if CAN_RX_ERROR_REPORT
-	ASSERT(result == true); // trap for RX queue overrun
-#endif
+	// A burst of frames while the distributor task (low priority) is
+	// preempted must not reset the sensor in flight: drop the frame and count it.
+	if (! result)
+	  ++CAN_RX_dropped;
 	// plain write: FULL0/FOVR0 are write-1-to-clear, |= would clear them
 	CANx->RF0R = CAN_RF0R_RFOM0; // release FIFO 0
 	while ((CANx->RF0R & CAN_RF0R_RFOM0) != 0)
