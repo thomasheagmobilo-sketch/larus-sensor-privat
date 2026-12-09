@@ -248,7 +248,7 @@ void CAN_listener_task_runnable (void*)
 		      bool read_successful = EEPROM_config_read_write (p,value);
 
 		      if( not read_successful)
-			return; // ignore request if no value in EEPROM
+			break; // ignore request if no value in EEPROM
 
 		      CANpacket txp ( CAN_Id_Send_Config_Value, 8);
 		      txp.data_w[0] = p.data_h[0]; // the ID we have received
