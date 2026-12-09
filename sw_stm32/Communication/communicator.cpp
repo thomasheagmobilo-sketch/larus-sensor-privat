@@ -185,6 +185,9 @@ communicator_runnable (void*)
   CAN_task.resume ();
 
   unsigned synchronizer_10Hz = 10; 	// re-sampling 100Hz -> 10Hz
+#if SUPPORT_D_GNSS_ACCURACY
+  unsigned D_GNSS_ACC_count = 10;	// D_GNSS_ACC record with every 10th D_GNSS_DATA record
+#endif
   unsigned GNSS_watchdog = 0;		// monitor incoming GNSS data rate
   unsigned GNSS_LED_count = 0;		// maintain GNSS LED
   unsigned old_system_state = 0; 	// trigger on system state changes

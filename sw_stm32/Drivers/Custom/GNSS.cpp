@@ -55,10 +55,14 @@ void GNSS_data_lock( unsigned function)
 #if SUPPORT_D_GNSS_ACCURACY
 GNSS_type::GNSS_type( D_GNSS_coordinates_t & coo, D_GNSS_accuracy_t &acc) :
 		coordinates( coo),
-		accuracy( acc),
-		fix_type(FIX_none),
-		num_SV(0)
+		accuracy( acc)
 	{}
+
+//! low-pass filter for the D-GNSS accuracy figures
+inline void decimate( float32_t &x, float32_t y)
+{
+  x = x * 0.905f + y * 0.095f;
+}
 #else
 GNSS_type::GNSS_type( D_GNSS_coordinates_t & coo) :
 		coordinates( coo)
