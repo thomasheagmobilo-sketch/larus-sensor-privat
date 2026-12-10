@@ -1030,6 +1030,8 @@ static void handle_upload_end (const wlan_link_frame_header_t &header, const uin
   // where the SD DMA can't write from - the write then hung for 30 s.
   acquire_privileges ();
   write_reboot_report ("firmware update via WLAN", upload.file);
+  // A new upload is a deliberate new attempt, even after an unsuccessful one
+  firmware_update_retry_marker = 0;
   drop_privileges ();
 
   // Unmount while still holding the lock, not after releasing it (as this
