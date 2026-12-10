@@ -644,30 +644,29 @@ restart:
 		  continue;
 		}
 
-	      if( airborne_now)
+	      if( ! airborne_now)
 		{
-		  // no restart in flight, it reads update and configuration files
-		  do
-		    wait_for_card();
-		  while( ! reinitialize_card());
-		  consecutive_not_detected = 0;
-		  sd_full_retry_iterations = 0; // possibly a different card
-		  continue;
+		  fatfs_lock();
+		  if( ! is_airborne()) // may take off while waiting for the lock
+		    {
+		      sd_card_mounted = false;
+		      f_mount (0, "", 0);
+		      fatfs_unlock();
+		      // restart: runs privileged (HAL_SD_DeInit()/HAL_SD_Init() touch
+		      // the NVIC) - unprivileged, that faulted and suspended this task.
+		      acquire_privileges();
+		      goto restart;
+		    }
+		  fatfs_unlock();
 		}
 
-	      fatfs_lock();
-	      if( is_airborne()) // took off while waiting for the lock
-		{
-		  fatfs_unlock();
-		  continue;
-		}
-	      sd_card_mounted = false;
-	      f_mount (0, "", 0);
-	      fatfs_unlock();
-	      // restart: runs privileged (HAL_SD_DeInit()/HAL_SD_Init() touch
-	      // the NVIC) - unprivileged, that faulted and suspended this task.
-	      acquire_privileges();
-	      goto restart;
+	      // no restart in flight, it reads update and configuration files
+	      do
+		wait_for_card();
+	      while( ! reinitialize_card());
+	      consecutive_not_detected = 0;
+	      sd_full_retry_iterations = 0; // possibly a different card
+	      continue;
 	    }
 	  consecutive_not_detected = 0;
 

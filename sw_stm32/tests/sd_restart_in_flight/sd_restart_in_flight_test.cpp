@@ -238,7 +238,7 @@ static void wlan_busy_card_swap (void)
 // waits for the SD lock
 static void takeoff_while_waiting (void)
 {
-  static unsigned stopped, pulled;
+  static unsigned stopped, pulled, inits_before;
   no_set_up_in_flight ();
   if (files_opened == 0)
     return;
@@ -248,6 +248,7 @@ static void takeoff_while_waiting (void)
     {
       card_pulled = true;
       pulled = now_ms;
+      inits_before = card_inits_checked;
       lock_busy_until = now_ms + 4000;
     }
   if (pulled != 0 && now_ms >= pulled + 2000)
@@ -255,8 +256,15 @@ static void takeoff_while_waiting (void)
       host_airborne = true;
       card_pulled = false;
     }
+  // the card was without power: it must be initialised before it is used
+  if (pulled != 0 && files_opened >= 2 && card_inits_checked == inits_before)
+    fail ("log file opened on a card that was not initialised again");
   if (pulled != 0 && now_ms >= pulled + 15000)
-    pass ("no update or configuration file read in flight");
+    {
+      if (files_opened < 2)
+	fail ("no new log file in flight");
+      pass ("card initialised again, no update or configuration file read in flight");
+    }
 }
 
 static void pulled_stays_out (void)
