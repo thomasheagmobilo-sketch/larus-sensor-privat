@@ -264,7 +264,9 @@ communicator_runnable (void*)
 
       // new sensor tilt angles (#249): set up the sensor mapping and the
       // attitude again, as after the SET_SENSOR_ROTATION command
-      if( sensor_orientation_changed.test_and_reset())
+      // Not in flight: this restarts altitude and attitude from the momentary
+      // measurements. The flag waits until the landing.
+      if( not is_airborne() && sensor_orientation_changed.test_and_reset())
 	{
 	  organizer.initialize_before_measurement ();
 	  organizer.initialize_after_first_measurement (coordinates, observations);

@@ -127,6 +127,7 @@ bool read_init_file( const char * filename)
   char *position;
 
   // get all readable configuration lines and program data into EEPROM
+  bool write_failed = false;
   while( file_reader.read_line( position))
     {
       // skip blanks and tabs
@@ -191,8 +192,11 @@ bool read_init_file( const char * filename)
 	  if( (not fail) && (old_value.u > new_value.u)) // never accept earlier date
 	    continue;
 
-	  bool success = write_EEPROM_value( persistent_parameter->id, new_value.f);
-	  ASSERT( success);
+	  if( not write_EEPROM_value( persistent_parameter->id, new_value.f))
+	    {
+	      write_failed = true;
+	      break;
+	    }
 	}
       else
 	{
@@ -209,11 +213,16 @@ bool read_init_file( const char * filename)
 	      value = remainderf( value, M_PI_F * 2.0f);
 	    }
 
-	  bool success = write_EEPROM_value( persistent_parameter->id, value);
-	  ASSERT( success);
+	  if( not write_EEPROM_value( persistent_parameter->id, value))
+	    {
+	      write_failed = true;
+	      break;
+	    }
 	}
     }
 
-  // a read error: don't report the file as used, it is read again next boot
-  return ! file_reader.read_error();
+  // a read error: don't report the file as used, it is read again next boot.
+  // The same if the EEPROM page is full (no reset: that repeated at every
+  // start); the next start swaps the page.
+  return ! write_failed && ! file_reader.read_error();
 }

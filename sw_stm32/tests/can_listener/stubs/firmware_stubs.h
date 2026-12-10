@@ -54,14 +54,16 @@ inline bool subscribe_CAN_messages (const CAN_distributor_entry &) { return true
 inline bool CAN_enqueue (const CANpacket &, unsigned) { return true; }
 
 extern unsigned eeprom_writes;
-inline bool read_EEPROM_value (EEPROM_PARAMETER_ID, float &) { return true; } // true = error
-inline bool write_EEPROM_value (EEPROM_PARAMETER_ID, float) { ++eeprom_writes; return true; }
+extern float stored_value; // one value for all parameters
+extern bool has_value;
+inline bool read_EEPROM_value (EEPROM_PARAMETER_ID, float &v) { v = stored_value; return ! has_value; } // true = error
+inline bool write_EEPROM_value (EEPROM_PARAMETER_ID, float v) { ++eeprom_writes; stored_value = v; has_value = true; return true; }
 inline void signal_logger_event (uint32_t) {}
 inline void update_system_state_set (unsigned) {}
 inline void update_system_state_clear (unsigned) {}
 TickType_t xTaskGetTickCount (void);
 
-struct flag { void set (void) {} };
+struct flag { unsigned sets = 0; void set (void) { ++sets; } };
 extern flag sensor_orientation_changed;
 extern Queue<int> communicator_command_queue;
 extern float external_magnetometer[3];

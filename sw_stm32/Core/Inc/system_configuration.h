@@ -107,7 +107,7 @@
 #define U_SD_WRITE_TO_SYNC_FACTOR	5 // f_sync about every 6s: lost at most that much on power off
 
 #define RECURSIVE_LOCKS			1 // EEPROM mutex is recursive
-#define MUTEX_TIMEOUT			2000 // timeout EEPROM mutex, enough to survive FLASH page erase
+#define MUTEX_TIMEOUT			8000 // timeout EEPROM mutex: a waiter may sit through a page erase and the import
 
 #define ACTIVATE_FPU_EXCEPTION_TRAP 	1 // I want to be SET !
 #define SET_FPU_FLUSH_TO_ZERO		1

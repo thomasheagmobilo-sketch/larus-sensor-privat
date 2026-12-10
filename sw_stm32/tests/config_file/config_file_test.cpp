@@ -87,8 +87,12 @@ char *f_gets (char *buff, int len, FIL *fp)
 
 static std::map<int, float> eeprom;
 
+static bool eeprom_full;
+
 bool write_EEPROM_value (EEPROM_PARAMETER_ID id, float value)
 {
+  if (eeprom_full)
+    return false;
   eeprom[id] = value;
   return true; // success
 }
@@ -229,6 +233,15 @@ static void longer_name (void)
   check_value (WIND_TC, 6.0f);
 }
 
+// no space left: no reset, and the file is kept for the next start
+static void full_eeprom (void)
+{
+  eeprom_full = true;
+  check (! load ("Vario_TC = 3\nWind_TC = 7\n"), "file not used when the EEPROM is full");
+  check (! load ("HorizBlockUntil = 2027-1-1\n"), "same for the date");
+  eeprom_full = false;
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -242,6 +255,7 @@ int main (int argc, char **argv)
       { "crlf", crlf },
       { "read_error", read_error },
       { "longer_name", longer_name },
+      { "full_eeprom", full_eeprom },
     };
   for (auto &s : scenarios)
     if (all || strcmp (which, s.name) == 0)

@@ -36,6 +36,6 @@ target_compile_options(config_file_test PRIVATE -Wall)
 target_link_libraries(config_file_test PRIVATE m)
 
 enable_testing()
-foreach(scenario consecutive_lines long_file long_line horizon_in_one_line crlf read_error longer_name)
+foreach(scenario consecutive_lines long_file long_line horizon_in_one_line crlf read_error longer_name full_eeprom)
   add_test(NAME ${scenario} COMMAND config_file_test ${scenario})
 endforeach()

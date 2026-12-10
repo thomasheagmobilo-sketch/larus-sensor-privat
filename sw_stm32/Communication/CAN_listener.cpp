@@ -75,6 +75,9 @@ bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
 
   EEPROM_PARAMETER_ID id = parameter_list[ command - PARAMETER_OFFSET];
 
+  if( p.dlc < 3)
+    return false; // no get/set byte in this frame
+
   switch( p.data_b[2])
   {
     case 0: // get value, return true on success
@@ -94,6 +97,9 @@ bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
 	if( ! __builtin_isfinite( value))
 	  return false; // never store NaN or infinity
 
+	float old_value, new_value;
+	bool had_value = not read_EEPROM_value( id, old_value);
+
 	bool success = write_EEPROM_value( id, value);
 	signal_logger_event( EEPROM_CONFIGURATION_CHANGED | (success ? (id<<8) + 0x10000 : (id<<8)) );
 
@@ -105,7 +111,10 @@ bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
 	      case SENS_TILT_ROLL:
 	      case SENS_TILT_PITCH:
 	      case SENS_TILT_YAW:
-		  sensor_orientation_changed.set(); // applied by the communicator
+		  // only if it changes something: a repeated setting must not
+		  // restart the attitude computation
+		  if( not had_value || read_EEPROM_value( id, new_value) || new_value != old_value)
+		    sensor_orientation_changed.set(); // applied by the communicator
 		break;
 	      case VARIO_TC:
 	      case VARIO_P_TC:
@@ -183,7 +192,7 @@ void CAN_listener_task_runnable (void*)
 	      update_system_state_set (EXTERNAL_MAGNETOMETER_AVAILABLE);
 	      magnetometer_last_heard = xTaskGetTickCount ();
 	    }
-	  else if ((p.id & 0x40F) == 0x402) // = "set system wide config item"
+	  else if (((p.id & 0x40F) == 0x402) && (p.dlc >= 2)) // = "set system wide config item"
 	    switch (p.data_h[0])
 	      {
 	      case SYSWIDECONFIG_ITEM_ID_MC:

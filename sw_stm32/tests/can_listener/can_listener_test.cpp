@@ -3,10 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <initializer_list>
 #include "can_listener_host.cpp"
 
 unsigned eeprom_writes;
 flag sensor_orientation_changed;
+float stored_value;
+bool has_value;
 Queue<int> communicator_command_queue;
 float external_magnetometer[3];
 const char *user_reset_reason;
@@ -73,12 +76,28 @@ int main (int argc, char **argv)
       add_all (8, NAN);
       add_all (8, INFINITY);
     }
+  else if (! strcmp (scenario, "tilt_angle"))
+    {
+      // the same angle again, then a new one, then a "get" frame without the
+      // get/set byte
+      stored_value = 0.1f;
+      has_value = true;
+      for (float angle : { 0.1f, 0.2f, 0.2f })
+	{
+	  add_parameter_write (8, angle);
+	  frames[frame_count - 1].data_h[0] = 0x2000; // SENS_TILT_ROLL
+	}
+      add_parameter_write (2, 0.5f);
+      expected_writes = 3;
+    }
   else
     return 2;
+  unsigned expected_restarts = ! strcmp (scenario, "tilt_angle") ? 1 : 0;
 
   try { CAN_listener_task_runnable (0); } catch (done &) {}
 
-  bool ok = (parameter_setting_queue.count == expected_messages) && (eeprom_writes == expected_writes);
+  bool ok = (parameter_setting_queue.count == expected_messages) && (eeprom_writes == expected_writes)
+      && (sensor_orientation_changed.sets == expected_restarts);
   printf ("%s: %s (%u settings, %u EEPROM writes)\n", scenario, ok ? "ok" : "FAILED",
 	  parameter_setting_queue.count, eeprom_writes);
   return ! ok;
