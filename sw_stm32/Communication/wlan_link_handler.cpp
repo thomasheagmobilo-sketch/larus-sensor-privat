@@ -1574,6 +1574,12 @@ static void handle_format_request (const wlan_link_frame_header_t &header, const
 
 static void dispatch_frame (const wlan_link_frame_header_t &header, uint8_t *payload)
 {
+  if (! wlan_link_request_length_ok (header.frame_type, header.payload_length))
+    {
+      send_nack (header.sequence_no, WLAN_NACK_BAD_REQUEST);
+      return;
+    }
+
   switch (header.frame_type)
     {
     case WLAN_FRAME_UPLOAD_BEGIN:

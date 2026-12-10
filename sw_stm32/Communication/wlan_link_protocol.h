@@ -279,4 +279,33 @@ uint32_t wlan_link_crc32_update (uint32_t crc, const uint8_t *data, size_t len);
 //!< is zero-padded internally.
 uint32_t wlan_link_crc32_hw_compute (const uint8_t *data, size_t len);
 
+//!< The handlers read a fixed struct from the receive buffer: a shorter (or
+//!< absent) payload would leave them with the rest of the previous request,
+//!< e.g. its file name for a delete. Variable ones check their length themselves.
+inline bool wlan_link_request_length_ok (uint8_t frame_type, uint32_t payload_length)
+{
+  switch (frame_type)
+    {
+    case WLAN_FRAME_UPLOAD_BEGIN:
+      return payload_length == sizeof(wlan_link_upload_begin_payload_t);
+    case WLAN_FRAME_UPLOAD_END:
+      return payload_length == sizeof(wlan_link_upload_end_payload_t);
+    case WLAN_FRAME_DELETE_REQUEST:
+    case WLAN_FRAME_ROOT_DELETE_REQUEST:
+      return payload_length == sizeof(wlan_link_filename_payload_t);
+    case WLAN_FRAME_DOWNLOAD_BEGIN:
+    case WLAN_FRAME_ROOT_DOWNLOAD_BEGIN:
+      return payload_length == sizeof(wlan_link_download_begin_payload_t);
+    case WLAN_FRAME_LIST_REQUEST:
+    case WLAN_FRAME_ROOT_LIST_REQUEST:
+      return payload_length == sizeof(wlan_link_list_request_payload_t);
+    case WLAN_FRAME_DOWNLOAD_CHUNK_REQUEST:
+      return payload_length == sizeof(wlan_link_download_chunk_request_payload_t);
+    case WLAN_FRAME_FORMAT_REQUEST:
+      return payload_length == sizeof(wlan_link_format_payload_t);
+    default:
+      return true;
+    }
+}
+
 #endif /* COMMUNICATION_WLAN_LINK_PROTOCOL_H_ */

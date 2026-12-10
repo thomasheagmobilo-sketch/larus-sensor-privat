@@ -40,5 +40,22 @@ int main (void)
   expect (0xffffffffu, 4, false);
   expect (0xffffffffu, 0, false);
   expect (0, BUFFER + 1, false);
+  // fixed size requests: nothing shorter or longer reaches a handler
+  const struct { uint8_t type; uint32_t size; } fixed[] =
+    { { WLAN_FRAME_UPLOAD_BEGIN, 52 }, { WLAN_FRAME_UPLOAD_END, 4 }, { WLAN_FRAME_DELETE_REQUEST, 48 },
+      { WLAN_FRAME_ROOT_DELETE_REQUEST, 48 }, { WLAN_FRAME_DOWNLOAD_BEGIN, 48 },
+      { WLAN_FRAME_ROOT_DOWNLOAD_BEGIN, 48 }, { WLAN_FRAME_LIST_REQUEST, 4 },
+      { WLAN_FRAME_ROOT_LIST_REQUEST, 4 }, { WLAN_FRAME_DOWNLOAD_CHUNK_REQUEST, 4 },
+      { WLAN_FRAME_FORMAT_REQUEST, 4 } };
+  for (const auto &f : fixed)
+    if (! wlan_link_request_length_ok (f.type, f.size) || wlan_link_request_length_ok (f.type, 0)
+	|| wlan_link_request_length_ok (f.type, f.size - 1) || wlan_link_request_length_ok (f.type, f.size + 1))
+      {
+	printf ("  FAIL length check of frame type 0x%02x\n", f.type);
+	++failures;
+      }
+  if (! wlan_link_request_length_ok (WLAN_FRAME_STATUS_REQUEST, 0))
+    ++failures;
+
   return failures ? 1 : 0;
 }
