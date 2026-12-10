@@ -118,8 +118,10 @@ static void I2C1_ResolveStuckSlave(void)
 	GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
 	HAL_GPIO_Init(I2C1_SCL_GPIOX, &GPIO_InitStruct);
 
-	/* Generate clock pulses until slave releases the data line */
-	while(HAL_GPIO_ReadPin(I2C1_SDA_GPIOX, I2C1_SDA_GPIOPIN) == GPIO_PIN_RESET)
+	/* Generate clock pulses until slave releases the data line. A slave needs
+	 * nine clocks at most; give up on a line that stays low, so that the caller
+	 * sees read errors instead of hanging here for ever. */
+	for(unsigned toggles = 0; (toggles < 40) && (HAL_GPIO_ReadPin(I2C1_SDA_GPIOX, I2C1_SDA_GPIOPIN) == GPIO_PIN_RESET); ++toggles)
 	{
 		HAL_GPIO_TogglePin(I2C1_SCL_GPIOX, I2C1_SCL_GPIOPIN);
 		vTaskDelay(1);
@@ -148,8 +150,10 @@ static void I2C2_ResolveStuckSlave(void)
 	GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
 	HAL_GPIO_Init(I2C2_SCL_GPIOX, &GPIO_InitStruct);
 
-	/* Generate clock pulses until slave releases the data line */
-	while(HAL_GPIO_ReadPin(I2C2_SDA_GPIOX, I2C2_SDA_GPIOPIN) == GPIO_PIN_RESET)
+	/* Generate clock pulses until slave releases the data line. A slave needs
+	 * nine clocks at most; give up on a line that stays low, so that the caller
+	 * sees read errors instead of hanging here for ever. */
+	for(unsigned toggles = 0; (toggles < 40) && (HAL_GPIO_ReadPin(I2C2_SDA_GPIOX, I2C2_SDA_GPIOPIN) == GPIO_PIN_RESET); ++toggles)
 	{
 		HAL_GPIO_TogglePin(I2C2_SCL_GPIOX, I2C2_SCL_GPIOPIN);
 		vTaskDelay(1);
@@ -322,7 +326,7 @@ void HAL_I2C_MasterTxCpltCallback(I2C_HandleTypeDef *hi2c)
 	{
 		ASSERT(0);
 	}
-	ASSERT(pdTRUE == queue_status);
+	(void) queue_status; // a second event of the same transfer must not reset the sensor
 	portYIELD_FROM_ISR(xHigherPriorityTaskWokenByPost);
 }
 
@@ -344,7 +348,7 @@ void HAL_I2C_MasterRxCpltCallback(I2C_HandleTypeDef *hi2c)
 	{
 		ASSERT(0);
 	}
-	ASSERT(pdTRUE == queue_status);
+	(void) queue_status; // a second event of the same transfer must not reset the sensor
 	portYIELD_FROM_ISR(xHigherPriorityTaskWokenByPost);
 }
 
@@ -367,7 +371,7 @@ void HAL_I2C_MemRxCpltCallback(I2C_HandleTypeDef *hi2c)
 	{
 		ASSERT(0);
 	}
-	ASSERT(pdTRUE == queue_status);
+	(void) queue_status; // a second event of the same transfer must not reset the sensor
 	portYIELD_FROM_ISR(xHigherPriorityTaskWokenByPost);
 }
 
@@ -390,7 +394,7 @@ void HAL_I2C_MemTxCpltCallback(I2C_HandleTypeDef *hi2c)
 	{
 		ASSERT(0);
 	}
-	ASSERT(pdTRUE == queue_status);
+	(void) queue_status; // a second event of the same transfer must not reset the sensor
 	portYIELD_FROM_ISR(xHigherPriorityTaskWokenByPost);
 }
 
@@ -413,7 +417,7 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c)
 	{
 		ASSERT(0);
 	}
-	ASSERT(pdTRUE == queue_status);
+	(void) queue_status; // a second event of the same transfer must not reset the sensor
 	portYIELD_FROM_ISR(xHigherPriorityTaskWokenByPost);
 }
 
@@ -436,6 +440,6 @@ void HAL_I2C_AbortCpltCallback(I2C_HandleTypeDef *hi2c)
 	{
 		ASSERT(0);
 	}
-	ASSERT(pdTRUE == queue_status);
+	(void) queue_status; // a second event of the same transfer must not reset the sensor
 	portYIELD_FROM_ISR(xHigherPriorityTaskWokenByPost);
 }
