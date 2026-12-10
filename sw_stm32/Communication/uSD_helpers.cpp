@@ -36,6 +36,7 @@
 #include "communicator.h"
 #include "system_state.h"
 #include "uSD_helpers.h"
+#include "mutex_implementation.h"
 #include "fatfs_access.h"
 #include "uSD_handler.h"
 #include "emergency.h"
@@ -1015,27 +1016,37 @@ bool read_software_update (void)
   uSD_handler_task.set_priority (WATCHDOG_TASK_PRIORITY - 1);
 
   bool programming_failed = false;
+  HAL_FLASH_Lock (); // from here the flash is unlocked only for one chunk
 
   for (;;)
     {
       unsigned words_since_yield = 0;
       for (uint32_t *data_pointer = (uint32_t*) mem_buffer;
-	  data_pointer < (uint32_t*) (mem_buffer + bytes_read); ++data_pointer)
+	  data_pointer < (uint32_t*) (mem_buffer + bytes_read) && ! programming_failed; )
 	{
-	  status = HAL_FLASH_Program ( TYPEPROGRAM_WORD, flash_address,
-				      (uint64_t) *data_pointer);
-	  if (status != HAL_OK)
-	    {
+	  {
+	    // The settings are written to the same flash by other tasks (CAN):
+	    // without their lock that write would reset the box or lock the
+	    // flash under our feet
+	    LOCK_SECTION();
+	    if (HAL_FLASH_Unlock () != HAL_OK)
 	      programming_failed = true;
-	      break;
-	    }
-	  flash_address += sizeof(uint32_t);
-
-	  if (++words_since_yield >= 256)
-	    {
-	      words_since_yield = 0;
-	      delay (1); // beware of our watchdog !
-	    }
+	    for (words_since_yield = 0;
+		words_since_yield < 256 && ! programming_failed
+		&& data_pointer < (uint32_t*) (mem_buffer + bytes_read);
+		++words_since_yield, ++data_pointer)
+	      {
+		status = HAL_FLASH_Program ( TYPEPROGRAM_WORD, flash_address,
+					    (uint64_t) *data_pointer);
+		if (status != HAL_OK)
+		  programming_failed = true;
+		else
+		  flash_address += sizeof(uint32_t);
+	      }
+	    HAL_FLASH_Lock ();
+	  }
+	  if (words_since_yield >= 256)
+	    delay (1); // beware of our watchdog !
 	}
 
       // A flash error: no reset, or the next boot would try again, for ever
@@ -1047,7 +1058,6 @@ bool read_software_update (void)
 
       if (last_block_read)
 	{
-	  HAL_FLASH_Lock ();
 	  f_close (&the_file);
 
 	  // A truncated or badly packed file must not lead to a reboot: the next
@@ -1088,7 +1098,6 @@ bool read_software_update (void)
 	}
     }
 
-  HAL_FLASH_Lock ();
   uSD_handler_task.set_priority (LOGGER_PRIORITY);
   return false;
 }

@@ -19,7 +19,7 @@ extern uint8_t mem_buffer[MEM_BUFSIZE];
 #define pdMS_TO_TICKS(x) (x)
 #define _MAX_LFN 255
 
-inline void delay (unsigned) {}
+void delay (unsigned); // another task runs meanwhile
 struct host_task { void set_priority (int) {} };
 static host_task uSD_handler_task;
 inline bool fatfs_lock (unsigned = 0) { return true; }
@@ -88,12 +88,23 @@ typedef int HAL_StatusTypeDef;
 enum { HAL_OK = 0, HAL_ERROR = 1 };
 #define TYPEPROGRAM_WORD 2
 extern int words_until_program_error;
-inline HAL_StatusTypeDef HAL_FLASH_Unlock (void) { return HAL_OK; }
-inline HAL_StatusTypeDef HAL_FLASH_Lock (void) { return HAL_OK; }
+// the flash control register and the lock the settings writers use
+extern bool flash_unlocked;
+extern int settings_lock_depth, programmed_without_lock;
+inline HAL_StatusTypeDef HAL_FLASH_Unlock (void) { flash_unlocked = true; return HAL_OK; }
+inline HAL_StatusTypeDef HAL_FLASH_Lock (void) { flash_unlocked = false; return HAL_OK; }
+struct settings_section
+{
+  settings_section () { ++settings_lock_depth; }
+  ~settings_section () { --settings_lock_depth; }
+};
+#define LOCK_SECTION() settings_section section_lock
 inline HAL_StatusTypeDef HAL_FLASH_Program (int, uint32_t address, uint64_t data)
 {
-  if (words_until_program_error == 0)
+  if (words_until_program_error == 0 || ! flash_unlocked)
     return HAL_ERROR;
+  if (settings_lock_depth == 0)
+    ++programmed_without_lock;
   if (words_until_program_error > 0)
     --words_until_program_error;
   *(uint32_t *) (uintptr_t) address &= (uint32_t) data;

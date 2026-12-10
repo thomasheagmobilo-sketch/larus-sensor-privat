@@ -278,6 +278,15 @@ void HAL_SD_AbortCallback(SD_HandleTypeDef *hsd)
 }
 
 /**
+  * @brief SD error callback: without it a CRC or time-out error ended the
+  * transfer silently and the file system waited 30 s for its completion
+  */
+void HAL_SD_ErrorCallback(SD_HandleTypeDef *hsd)
+{
+  BSP_SD_AbortCallback();
+}
+
+/**
   * @brief Tx Transfer completed callback
   * @param hsd: SD handle
   * @retval None

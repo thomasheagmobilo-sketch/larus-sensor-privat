@@ -53,10 +53,18 @@ public:
       return true;
       }
 
-    bool ret = TX_queue.send( packet, wait);
+    bool ret = TX_queue.send( packet, 0);
 
     /* Enable Transmit mailbox empty Interrupt */
     CAN1->IER |= CAN_IT_TX_MAILBOX_EMPTY;
+
+    // queue full: wait with the interrupt enabled, only it empties the queue
+    if( ! ret && ( wait != 0))
+      {
+	ret = TX_queue.send( packet, wait);
+	if( ! locked) // not after a bus error switched all interrupts off
+	  CAN1->IER |= CAN_IT_TX_MAILBOX_EMPTY; // it may have found the queue empty
+      }
 
     return ret;
   }

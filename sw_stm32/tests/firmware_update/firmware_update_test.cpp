@@ -10,6 +10,16 @@ uint32_t running_version = 1;
 uint8_t mem_buffer[MEM_BUFSIZE];
 std::map<std::string, std::vector<uint8_t> > card;
 int words_until_program_error = -1;
+bool flash_unlocked;
+int settings_lock_depth, programmed_without_lock;
+
+// a task writing a setting while the update task sleeps: it needs the settings
+// lock and leaves the flash locked
+void delay (unsigned)
+{
+  if (settings_lock_depth == 0)
+    flash_unlocked = false;
+}
 
 #include "boot_part.inc"
 #include "staging_part.inc"
@@ -158,6 +168,9 @@ int main (int argc, char **argv)
     }
   else
     return 2;
+
+  check (programmed_without_lock == 0, "flash programmed only under the settings lock");
+  check (! flash_unlocked && settings_lock_depth == 0, "flash and lock released");
 
   printf ("%s: %s\n", scenario, failures ? "FAILED" : "ok");
   return failures != 0;

@@ -159,6 +159,18 @@ static int SD_CheckStatusWithTimeout(uint32_t timeout)
   return -1;
 }
 
+//!< a transfer can leave a second message behind (error and completion): it
+//!< must not be taken for the completion of the next one
+static void SD_discard_old_messages(void)
+{
+#if (osCMSIS < 0x20000U)
+  while (osMessageGet(SDQueueID, 0).status == osEventMessage)
+    ;
+#else
+  osMessageQueueReset(SDQueueID);
+#endif
+}
+
 static DSTATUS SD_CheckStatus(BYTE lun)
 {
   Stat = STA_NOINIT;
@@ -278,6 +290,7 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count)
   {
 #endif
     /* Fast path cause destination buffer is correctly aligned */
+    SD_discard_old_messages();
     ret = BSP_SD_ReadBlocks_DMA((uint32_t*)buff, (uint32_t)(sector), count);
 
     if (ret == MSD_OK) {
@@ -333,6 +346,7 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count)
 
       for (i = 0; i < count; i++)
       {
+        SD_discard_old_messages();
         ret = BSP_SD_ReadBlocks_DMA((uint32_t*)scratch, (uint32_t)sector++, 1);
         if (ret == MSD_OK )
         {
@@ -452,6 +466,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
   SCB_CleanDCache_by_Addr((uint32_t*)alignedAddr, count*BLOCKSIZE + ((uint32_t)buff - alignedAddr));
 #endif
 
+  SD_discard_old_messages();
   if(BSP_SD_WriteBlocks_DMA((uint32_t*)buff,
                            (uint32_t) (sector),
                            count) == MSD_OK)
@@ -509,6 +524,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
         memcpy((void *)scratch, buff, BLOCKSIZE);
         buff += BLOCKSIZE;
 
+        SD_discard_old_messages();
         ret = BSP_SD_WriteBlocks_DMA((uint32_t*)scratch, (uint32_t)sector++, 1);
         if (ret == MSD_OK )
         {

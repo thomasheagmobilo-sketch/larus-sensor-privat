@@ -46,8 +46,9 @@ void GNSS_data_lock( unsigned function)
 {
   if( function)
     {
-      bool success = GNSS_data_guard.lock(2);
-      ASSERT( success);
+      // wait like every other user: the holder may share our priority and need
+      // more than 2 ms, that is no reason to reset the sensor
+      GNSS_data_guard.lock();
     }
   else
     GNSS_data_guard.release();
