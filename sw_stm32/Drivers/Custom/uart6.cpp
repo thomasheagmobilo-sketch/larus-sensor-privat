@@ -130,14 +130,19 @@ void UART6_RxCpltCallback(void)
 
 
 
+#endif // ACTIVATE_BLUETOOTH_HM19
+
 //!< An overrun error ends the interrupt driven reception of that UART (HAL:
 //!< UART_EndRxTransfer()). This callback used to be empty, so USART1 (NMEA input)
 //!< and USART6 (Bluetooth) received nothing any more until the next reset.
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
+#if ACTIVATE_BLUETOOTH_HM19
   if (huart->Instance == USART6)
     HAL_UART_Receive_IT(&huart6, &uart6_rx_byte, 1);
-  else if (huart->Instance == USART1)
+  else
+#endif
+  if (huart->Instance == USART1)
     UART1_RestartReception();
 }
 
@@ -146,5 +151,3 @@ void HAL_UART_AbortCpltCallback(UART_HandleTypeDef *huart)
 
 }
 
-
-#endif

@@ -295,22 +295,22 @@ void USART6_IRQHandler(void)
   /* USER CODE END USART6_IRQn 1 */
 }
 
-#if ACTIVATE_BLUETOOTH_HM19
-
 /* USER CODE BEGIN 1 */
+// also needed without Bluetooth: USART1 (NMEA input) receives through this
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
+#if ACTIVATE_BLUETOOTH_HM19
   if (huart->Instance == USART6)
     {
       UART6_RxCpltCallback();
     }
-  else if (huart->Instance == USART1)
+  else
+#endif
+  if (huart->Instance == USART1)
     {
       UART1_RxCpltCallback();
     }
 }
-
-#endif
 
 /* USER CODE END 1 */
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/
