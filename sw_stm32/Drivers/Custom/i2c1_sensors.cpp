@@ -38,9 +38,11 @@
 
 #define SPAN 0.5261f
 #define OFFSET 1638 // exakt 0.1 * 16384
+#define PITOT_FAILURE_LIMIT 3 // then the sensor counts as missing, after ~0.5s
 
 static void runnable (void*)
 {
+  unsigned read_failures = 0; // consecutive
 restart:
   delay(200); // Wait for a stable analog voltage supply for the pitot sensor
   uint8_t data[4];
@@ -64,11 +66,18 @@ restart:
 	  uint16_t raw_data = (data[0] << 8) | data[1];
 	  observations.pitot_pressure = ((float) (raw_data - OFFSET) * SPAN);
 	  update_system_state_set (PITOT_SENSOR_AVAILABLE);
+	  read_failures = 0;
 	}
       else
 	{
-	  observations.pitot_pressure = 0.0f;
-	  update_system_state_clear (PITOT_SENSOR_AVAILABLE);
+	  // A single bus error keeps the last value: zero airspeed for the
+	  // 200 ms of the restart moves the TEK vario by 0.5 m/s.
+	  if( ++read_failures >= PITOT_FAILURE_LIMIT)
+	    {
+	      read_failures = PITOT_FAILURE_LIMIT; // no overflow
+	      observations.pitot_pressure = 0.0f;
+	      update_system_state_clear (PITOT_SENSOR_AVAILABLE);
+	    }
 	  goto restart;
 	}
 #endif
