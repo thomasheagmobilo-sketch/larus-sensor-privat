@@ -103,7 +103,8 @@ re_initialize: // in case of USART hangup
 
       horizon_available = (system_state & HORIZON_NOT_AVAILABLE) == 0;
 
-      format_NMEA_string_fast( state_vector, NMEA_buf, horizon_available);
+      format_NMEA_string_fast( state_vector, NMEA_buf, horizon_available,
+			       (coordinates.sat_fix_type & 0x03) != 0);
 #if NMEA_DECIMATION_RATIO == 0
       GNSS_data_guard.lock();
 	  format_NMEA_string_slow( observations, coordinates, state_vector, fw_version, NMEA_buf);
