@@ -39,6 +39,8 @@
 #include "communicator.h"
 #include "uSD_handler.h"
 #include "uSD_helpers.h"
+#include "EEPROM_data_file_implementation.h"
+#include "persistent_data.h"
 #include "emergency.h"
 
 void uSD_handler_runnable (void *);
@@ -107,7 +109,13 @@ static std::string existing_file; // f_stat() finds this one
 FRESULT f_mount (FATFS *, const char *, uint8_t) { return FR_OK; }
 FRESULT f_open (FIL *, const char *, uint8_t) { return FR_NO_FILE; } // no "sensor.readings"
 FRESULT f_close (FIL *) { return FR_OK; }
-FRESULT f_rename (const char *, const char *) { return FR_OK; }
+static std::string file_operations; // unlink and rename, in order
+FRESULT f_unlink (const char *path) { file_operations += std::string ("unlink ") + path + ";"; return FR_OK; }
+FRESULT f_rename (const char *from, const char *to)
+{
+  file_operations += std::string ("rename ") + from + " " + to + ";";
+  return FR_OK;
+}
 FRESULT f_stat (const char *path, FILINFO *info)
 {
   if (strcmp (path, "logger") == 0)
@@ -136,7 +144,31 @@ FRESULT f_getfree (const char *, DWORD *free_clusters, FATFS **fs)
 
 bool fatfs_lock (unsigned) { return true; }
 void fatfs_unlock (void) {}
-bool read_init_file (const char *) { return false; }
+// "larus_sensor_config.ini": present or not, and what it changes
+static bool config_file_present;
+static float mounting_angle[3], config_pitch;
+static float rotated_from_pitch, rotated_to_pitch;
+static unsigned rotations;
+host_permanent_data_t permanent_data_file;
+reminder_flag sensor_orientation_changed;
+bool host_permanent_data_t::retrieve_data (int id, unsigned, float *value)
+{
+  *value = mounting_angle[id == SENS_TILT_ROLL ? 0 : id == SENS_TILT_PITCH ? 1 : 2];
+  return true;
+}
+void rotate_stored_compass_calibration (const float *old_angles, const float *new_angles)
+{
+  ++rotations;
+  rotated_from_pitch = old_angles[1];
+  rotated_to_pitch = new_angles[1];
+}
+bool read_init_file (const char *)
+{
+  if (! config_file_present)
+    return false;
+  mounting_angle[1] = config_pitch;
+  return true;
+}
 void recover_and_initialize_flash (void) {}
 bool ensure_EEPROM_parameter_integrity (void) { return true; }
 uint32_t wlan_link_crc32_hw_compute (const uint8_t *, uint32_t) { return 0; }
@@ -227,6 +259,10 @@ static bool run (const char *name, std::function<void (void)> step)
   log_overrun = false;
   write_errors_left = card_reinit_calls = 0;
   priority_error.clear ();
+  file_operations.clear ();
+  mounting_angle[0] = mounting_angle[1] = mounting_angle[2] = 0.0f;
+  rotations = 0;
+  sensor_orientation_changed.test_and_reset ();
   logging_active = logging_paused_by_user = logging_force_start = false;
   logging_stopped_sd_full = false;
   memset ((void *) &coordinates, 0, sizeof coordinates);
@@ -379,6 +415,34 @@ static bool sd_init_below_watchdog (void)
   });
 }
 
+// Configuration file on the card: it is renamed over an older ".used" file, and
+// new mounting angles reach the compass matrix and the running organizer.
+static bool config_import (bool changes_angles)
+{
+  config_file_present = true;
+  config_pitch = changes_angles ? 0.1f : 0.0f;
+  const char *name = changes_angles ? "config_import" : "config_same_angles";
+  bool passed = run (name, [&] {
+    if (files.empty ())
+      {
+	if (now_ms > 5000)
+	  fail ("no log file opened within 5 s after boot");
+	return;
+      }
+    if (file_operations.find ("unlink larus_sensor_config.ini.used;"
+	  "rename larus_sensor_config.ini larus_sensor_config.ini.used;") == std::string::npos)
+      fail ("config file not renamed over the old one: " + file_operations);
+    if (rotations != 1 || rotated_from_pitch != 0.0f || rotated_to_pitch != config_pitch)
+      fail ("compass matrix not turned from the old to the new angles");
+    if (sensor_orientation_changed.test_and_reset () != changes_angles)
+      fail (changes_angles ? "organizer not told about the new angles"
+	    : "organizer restarted although the angles are unchanged");
+    pass ("renamed, matrix and organizer follow the angles");
+  });
+  config_file_present = false; // for the following scenarios
+  return passed;
+}
+
 static bool new_file_after_overrun (void)
 {
   unsigned overrun_ms = 0;
@@ -478,6 +542,10 @@ int main (int argc, char **argv)
   int failures = 0;
   if (all || strcmp (which, "resume_after_stop") == 0)
     failures += ! resume_after_stop ();
+  if (all || strcmp (which, "config_import") == 0)
+    failures += ! config_import (true);
+  if (all || strcmp (which, "config_same_angles") == 0)
+    failures += ! config_import (false);
   if (all || strcmp (which, "resume_at_takeoff") == 0)
     failures += ! resume_at_takeoff ();
   if (all || strcmp (which, "retry_when_sd_full") == 0)

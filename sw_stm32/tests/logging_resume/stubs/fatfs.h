@@ -15,6 +15,7 @@ FRESULT f_open (FIL *, const char *, uint8_t);
 FRESULT f_close (FIL *);
 FRESULT f_stat (const char *, FILINFO *);
 FRESULT f_rename (const char *, const char *);
+FRESULT f_unlink (const char *);
 FRESULT f_getfree (const char *, DWORD *, FATFS **);
 FRESULT f_opendir (DIR *, const char *);
 FRESULT f_closedir (DIR *);

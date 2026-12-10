@@ -450,11 +450,22 @@ restart:
       && permanent_data_file.retrieve_data( SENS_TILT_ROLL, 1, new_angles)
       && permanent_data_file.retrieve_data( SENS_TILT_PITCH, 1, new_angles + 1)
       && permanent_data_file.retrieve_data( SENS_TILT_YAW, 1, new_angles + 2))
-    rotate_stored_compass_calibration( old_angles, new_angles);
+    {
+      rotate_stored_compass_calibration( old_angles, new_angles);
+      // card inserted while running: the organizer has to take the new angles too,
+      // otherwise its next calibration is stored in the old orientation
+      if( old_angles[0] != new_angles[0] || old_angles[1] != new_angles[1] || old_angles[2] != new_angles[2])
+	sensor_orientation_changed.set();
+    }
 
   // if it has been used: rename it to prevent overwriting something in the future
   if( init_file_read)
-    f_rename ("larus_sensor_config.ini", "larus_sensor_config.ini.used");
+    {
+      // f_rename() fails if the name exists from an earlier import, and the file
+      // would then be applied again at every start
+      f_unlink ("larus_sensor_config.ini.used");
+      f_rename ("larus_sensor_config.ini", "larus_sensor_config.ini.used");
+    }
 
   drop_privileges(); // go protected
 

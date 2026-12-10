@@ -54,6 +54,7 @@ target_link_libraries(logging_resume_test PRIVATE m)
 
 enable_testing()
 foreach(scenario resume_after_stop resume_at_takeoff retry_when_sd_full sd_init_below_watchdog new_file_after_overrun
-		 write_error_recovers write_error_gives_up name_not_reused)
+		 write_error_recovers write_error_gives_up name_not_reused
+		 config_import config_same_angles)
   add_test(NAME ${scenario} COMMAND logging_resume_test ${scenario})
 endforeach()
