@@ -294,7 +294,7 @@ async function refreshStatus() {
       document.getElementById('wifiStatus').textContent = 'connected to "' + s.wifi.staSsid + '" (' + s.wifi.ip + ')';
     } else if (s.wifi.staConfigured) {
       document.getElementById('wifiStatus').textContent =
-        'access point mode - "' + s.wifi.staSsid + '" unreachable, retrying in the background';
+        'access point mode - "' + s.wifi.staSsid + '" unreachable, retrying while no device is connected to this access point';
     } else {
       document.getElementById('wifiStatus').textContent = 'access point mode';
     }
@@ -658,7 +658,7 @@ document.getElementById('formatButton').addEventListener('click', async () => {
     formatStatus.textContent = 'Logging is active - stop logging first.';
     return;
   }
-  if (!confirm('This deletes ALL log files on the flash storage. This cannot be undone. Continue?')) return;
+  if (!confirm('This deletes EVERYTHING on the flash storage: log files, crash reports, configuration and firmware files. This cannot be undone. Continue?')) return;
   if (!confirm('Really format the flash storage now?')) return;
   formatStatus.textContent = 'Formatting - this can take a while...';
   try {

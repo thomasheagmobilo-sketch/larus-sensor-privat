@@ -28,7 +28,8 @@ The sketch is split across multiple files in `wlan_link/`
 The web UI's "WiFi client mode" section can join an existing WiFi network
 (SSID + password, persisted in NVS) instead of only running the sensor's
 own access point. At boot, and again periodically in the background if
-disconnected, the sensor tries to join that network; the access point stays
+disconnected, the sensor tries to join that network (not while a device is
+connected to its access point); the access point stays
 up throughout each attempt and is only actually handed over once a join
 succeeds, so nothing already connected to it gets dropped by a failed or
 in-progress retry. If the network can't be reached at all (or the
