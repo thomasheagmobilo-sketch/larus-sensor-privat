@@ -86,6 +86,9 @@ bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
 
     case 1: // set value
       {
+	if( p.dlc != 8)
+	  return false; // no value in this frame, data_f[1] would be garbage
+
 	float value = p.data_f[1];
 
 	if( ! __builtin_isfinite( value))
