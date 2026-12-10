@@ -62,7 +62,7 @@ ROM EEPROM_PARAMETER_ID parameter_list[] =
 #define PARAMETER_LIST_LENGTH (sizeof( parameter_list) / sizeof(EEPROM_PARAMETER_ID))
 #define PARAMETER_OFFSET 0x2000
 
-COMMON Queue< parameter_setting_message> parameter_setting_queue(16); // read every 250 ms, the display sends bursts
+COMMON Queue< parameter_setting_message> parameter_setting_queue(8); // read every 250 ms, the display sends bursts
 
 //! NaN, infinity and denormals raise an FPU exception as soon as the FPU sees
 //! them, even in a comparison: look at the bit pattern
