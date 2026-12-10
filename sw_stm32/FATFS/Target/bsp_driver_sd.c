@@ -187,13 +187,33 @@ __weak uint8_t BSP_SD_ReadBlocks_DMA(uint32_t *pData, uint32_t ReadAddr, uint32_
 
   /* Read block(s) in DMA transfer mode */
   int locked = sd_command_phase_begin();
-  if (HAL_SD_ReadBlocks_DMA(&hsd, (uint8_t *)pData, ReadAddr, NumOfBlocks) != HAL_OK)
+  HAL_StatusTypeDef result = HAL_SD_ReadBlocks_DMA(&hsd, (uint8_t *)pData, ReadAddr, NumOfBlocks);
+  sd_command_phase_end(locked);
+
+  if (result != HAL_OK)
   {
     sd_state = MSD_ERROR;
   }
-  sd_command_phase_end(locked);
+  if (result == HAL_ERROR)
+  {
+    /* If the read command fails the HAL leaves the receive stream running:
+       every later read would find it busy. HAL_BUSY: another transfer */
+    __HAL_SD_DISABLE_IT(&hsd, SDIO_IT_DCRCFAIL | SDIO_IT_DTIMEOUT | SDIO_IT_RXOVERR | SDIO_IT_DATAEND);
+    hsd.Instance->DCTRL = 0U;
+    (void)HAL_DMA_Abort(hsd.hdmarx); /* does nothing if it was not started */
+  }
 
   return sd_state;
+}
+
+/* give up a transfer which has not completed in time: the DMA still owns the
+   buffer of the caller */
+void BSP_SD_AbortUnfinished(void)
+{
+  if (hsd.State == HAL_SD_STATE_BUSY)
+  {
+    (void)HAL_SD_Abort(&hsd);
+  }
 }
 
 /* USER CODE BEGIN BeforeWriteDMABlocksSection */

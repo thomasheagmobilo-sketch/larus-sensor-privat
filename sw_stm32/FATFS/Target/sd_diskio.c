@@ -33,6 +33,8 @@
 #include <string.h>
 #include <stdio.h>
 
+void BSP_SD_AbortUnfinished(void); /* bsp_driver_sd.c */
+
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
 
@@ -265,6 +267,7 @@ DSTATUS SD_status(BYTE lun)
 DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count)
 {
   DRESULT res = RES_ERROR;
+  uint8_t started = 0;
   uint32_t timer;
   uint8_t ret;
 #if (osCMSIS < 0x20000U)
@@ -292,6 +295,7 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count)
     /* Fast path cause destination buffer is correctly aligned */
     SD_discard_old_messages();
     ret = BSP_SD_ReadBlocks_DMA((uint32_t*)buff, (uint32_t)(sector), count);
+    started = (ret == MSD_OK);
 
     if (ret == MSD_OK) {
 #if (osCMSIS < 0x20000U)
@@ -350,6 +354,7 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count)
         ret = BSP_SD_ReadBlocks_DMA((uint32_t*)scratch, (uint32_t)sector++, 1);
         if (ret == MSD_OK )
         {
+          started = 1;
           ret = MSD_ERROR; // until the completion has arrived
           /* wait until the read is successful or a timeout occurs */
 #if (osCMSIS < 0x20000U)
@@ -416,6 +421,10 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count)
         res = RES_OK;
     }
 #endif
+  if (started && res != RES_OK)
+  {
+    BSP_SD_AbortUnfinished();
+  }
   return res;
 }
 
@@ -435,6 +444,7 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count)
 DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
 {
   DRESULT res = RES_ERROR;
+  uint8_t started = 0;
   uint32_t timer;
 
 #if (osCMSIS < 0x20000U)
@@ -476,6 +486,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
                            (uint32_t) (sector),
                            count) == MSD_OK)
   {
+    started = 1;
 #if (osCMSIS < 0x20000U)
     /* Get the message from the queue */
     event = osMessageGet(SDQueueID, SD_TIMEOUT);
@@ -533,6 +544,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
         ret = BSP_SD_WriteBlocks_DMA((uint32_t*)scratch, (uint32_t)sector++, 1);
         if (ret == MSD_OK )
         {
+          started = 1;
           ret = MSD_ERROR; // until the completion has arrived
           /* wait until the read is successful or a timeout occurs */
 #if (osCMSIS < 0x20000U)
@@ -594,6 +606,10 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
   }
 #endif
 
+  if (started && res != RES_OK)
+  {
+    BSP_SD_AbortUnfinished();
+  }
   return res;
 }
  #endif /* _USE_WRITE == 1 */
