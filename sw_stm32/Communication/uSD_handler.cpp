@@ -34,6 +34,7 @@
 #include "communicator.h"
 #include "emergency.h"
 #include "EEPROM_data_file_implementation.h"
+#include "mutex_implementation.h"
 #include "uSD_handler.h"
 #include "fatfs_access.h"
 #include "watchdog_handler.h"
@@ -316,16 +317,6 @@ static void erase_flash_staging_area_if_needed (void)
   if (! any_dirty)
     return;
 
-  if (HAL_FLASH_Unlock() != HAL_OK)
-    return;
-
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_EOP);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_OPERR);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_WRPERR);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGAERR);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGPERR);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGSERR);
-
   uint32_t SectorError = 0;
   FLASH_EraseInitTypeDef pEraseInit;
   pEraseInit.TypeErase = FLASH_TYPEERASE_SECTORS;
@@ -338,15 +329,27 @@ static void erase_flash_staging_area_if_needed (void)
       if (flash_range_is_erased (flash_staging_sectors[i].address, FLASH_STAGING_SECTOR_SIZE))
 	continue; // already clean - don't waste an erase cycle on it
       pEraseInit.Sector = flash_staging_sectors[i].sector;
-      HAL_StatusTypeDef erase_status = HAL_FLASHEx_Erase (&pEraseInit, &SectorError);
+      HAL_StatusTypeDef erase_status;
+      {
+	// a setting written meanwhile (CAN) would find the flash busy and reset
+	LOCK_SECTION();
+	if (HAL_FLASH_Unlock() != HAL_OK)
+	  return;
+	__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_EOP);
+	__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_OPERR);
+	__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_WRPERR);
+	__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGAERR);
+	__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGPERR);
+	__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGSERR);
+	erase_status = HAL_FLASHEx_Erase (&pEraseInit, &SectorError);
+	HAL_FLASH_Lock();
+      }
       ++flash_erase_count;
       // Re-verify by reading back, not just erase_status/SectorError.
       if ((erase_status != HAL_OK) || (SectorError != 0xffffffffu)
 	  || ! flash_range_is_erased (flash_staging_sectors[i].address, FLASH_STAGING_SECTOR_SIZE))
 	erase_failed = true;
     }
-
-  HAL_FLASH_Lock();
 
   // Flag a genuine erase failure via the LED instead of retrying now -
   // the next boot's check above will pick it up again regardless.

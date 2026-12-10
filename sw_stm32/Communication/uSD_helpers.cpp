@@ -987,22 +987,6 @@ bool read_software_update (void)
       return false;
     }
 
-  status = HAL_FLASH_Unlock ();
-  if (status != HAL_OK)
-    {
-      f_close (&the_file);
-      return false;
-    }
-
-  // Stale flags surviving a warm reset would otherwise abort programming
-  // below - see jump_to_pending_flash_update_if_any(), uSD_handler.cpp.
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_EOP);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_OPERR);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_WRPERR);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGAERR);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGPERR);
-  __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGSERR);
-
   // No erase here (deliberately) - erase_flash_staging_area_if_needed()
   // (uSD_handler.cpp) already erased this range before the watchdog was
   // armed. Erasing here, with the watchdog live, risks a mid-erase reset
@@ -1016,7 +1000,6 @@ bool read_software_update (void)
   uSD_handler_task.set_priority (WATCHDOG_TASK_PRIORITY - 1);
 
   bool programming_failed = false;
-  HAL_FLASH_Lock (); // from here the flash is unlocked only for one chunk
 
   for (;;)
     {
@@ -1027,14 +1010,23 @@ bool read_software_update (void)
 	  {
 	    // The settings are written to the same flash by other tasks (CAN):
 	    // without their lock that write would reset the box or lock the
-	    // flash under our feet
+	    // flash under our feet. Short: a task waiting for the lock lends us
+	    // its priority, above the watchdog task
 	    LOCK_SECTION();
 	    if (HAL_FLASH_Unlock () != HAL_OK)
 	      programming_failed = true;
-	    for (words_since_yield = 0;
-		words_since_yield < 256 && ! programming_failed
+	    // Stale flags surviving a warm reset would otherwise abort programming
+	    // - see jump_to_pending_flash_update_if_any(), uSD_handler.cpp.
+	    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_EOP);
+	    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_OPERR);
+	    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_WRPERR);
+	    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGAERR);
+	    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGPERR);
+	    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_PGSERR);
+	    for (unsigned words = 0;
+		words < 64 && ! programming_failed
 		&& data_pointer < (uint32_t*) (mem_buffer + bytes_read);
-		++words_since_yield, ++data_pointer)
+		++words, ++data_pointer, ++words_since_yield)
 	      {
 		status = HAL_FLASH_Program ( TYPEPROGRAM_WORD, flash_address,
 					    (uint64_t) *data_pointer);
@@ -1046,7 +1038,10 @@ bool read_software_update (void)
 	    HAL_FLASH_Lock ();
 	  }
 	  if (words_since_yield >= 256)
-	    delay (1); // beware of our watchdog !
+	    {
+	      words_since_yield = 0;
+	      delay (1); // beware of our watchdog !
+	    }
 	}
 
       // A flash error: no reset, or the next boot would try again, for ever

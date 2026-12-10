@@ -114,6 +114,10 @@ struct FLASH_EraseInitTypeDef { int TypeErase, Sector, NbSectors, VoltageRange; 
 enum { FLASH_TYPEERASE_SECTORS, VOLTAGE_RANGE_3, FLASH_SECTOR_7 = 7, FLASH_SECTOR_8, FLASH_SECTOR_9 };
 inline HAL_StatusTypeDef HAL_FLASHEx_Erase (FLASH_EraseInitTypeDef *init, uint32_t *error)
 {
+  if (! flash_unlocked)
+    return HAL_ERROR;
+  if (settings_lock_depth == 0)
+    ++programmed_without_lock;
   memset ((void *) (uintptr_t) (0x08060000u + (init->Sector - FLASH_SECTOR_7) * 0x20000u), 0xff, 0x20000);
   *error = 0xffffffffu;
   return HAL_OK;
