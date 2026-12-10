@@ -1476,6 +1476,7 @@ static void handleFilesList (void)
       if (! entry.has_entry)
         break; // end of the list
       ++entryCount;
+      handleUartBridge (); // a long listing must not starve the NMEA ports
 
       char name[WLAN_LINK_MAX_FILENAME + 1];
       memcpy (name, entry.filename, WLAN_LINK_MAX_FILENAME);
@@ -1859,6 +1860,7 @@ static void handleFirmwareUploadChunk (void)
                 }
               ++uploadChunkIndex;
               uploadChunkFillLevel = 0;
+              handleUartBridge ();
             }
         }
     }

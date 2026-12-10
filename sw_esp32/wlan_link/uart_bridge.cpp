@@ -13,6 +13,8 @@
 #include <WiFi.h>
 #include <BluetoothSerial.h>
 #include <freertos/ringbuf.h>
+#include <errno.h>
+#include <lwip/sockets.h>
 
 #define NUM_COM   3
 
@@ -59,6 +61,9 @@ static WiFiServer server_1 (SERIAL1_TCP_PORT);
 static WiFiServer server_2 (SERIAL2_TCP_PORT);
 static WiFiServer *tcpServer[NUM_COM] = { &server_0, &server_1, &server_2 };
 static WiFiClient tcpClient[NUM_COM][MAX_NMEA_CLIENTS];
+//!< a client that took no data for this long is dropped
+#define NMEA_CLIENT_STALL_MS   5000u
+static unsigned long clientProgressMs[NUM_COM][MAX_NMEA_CLIENTS];
 
 static uint8_t uartToNetBuf[NUM_COM][BUFFER_SIZE];
 static uint16_t uartToNetLen[NUM_COM];
@@ -207,6 +212,7 @@ void handleUartBridge (void)
                     tcpClient[num][slot].stop ();
                   tcpClient[num][slot] = tcpServer[num]->accept ();
                   tcpClient[num][slot].setTimeout (NMEA_CLIENT_TIMEOUT_MS);
+                  clientProgressMs[num][slot] = millis ();
                   placed = true;
                   break;
                 }
@@ -251,16 +257,19 @@ void handleUartBridge (void)
           for (int slot = 0; slot < MAX_NMEA_CLIENTS; ++slot)
             if (tcpClient[num][slot])
               {
-                // A short write (the client isn't ACKing within
-                // NMEA_CLIENT_TIMEOUT_MS - e.g. a phone's WiFi power-save
-                // pausing delivery) means this client is stalled, not just
-                // slow. Drop it now rather than let the same client stall
-                // this same write, on this same port, every loop() pass -
-                // that would otherwise keep blocking the web server and
-                // every other NMEA client/port for NMEA_CLIENT_TIMEOUT_MS
-                // at a time for as long as the stall lasts.
-                size_t written = tcpClient[num][slot].write (uartToNetBuf[num], uartToNetLen[num]);
-                if (written < uartToNetLen[num])
+                // Never blocks: WiFiClient::write() waits up to 10 x 1 s for a
+                // full send buffer and would stall loop() for everybody.
+                // What does not fit now is lost for this client (an NMEA
+                // checksum rejects a cut sentence); a client that takes
+                // nothing for a while is dropped.
+                int fd = tcpClient[num][slot].fd ();
+                if (fd < 0)
+                  continue;
+                int sent = ::send (fd, uartToNetBuf[num], uartToNetLen[num], MSG_DONTWAIT);
+                if (sent > 0)
+                  clientProgressMs[num][slot] = millis ();
+                else if (((sent < 0) && (errno != EAGAIN) && (errno != EWOULDBLOCK))
+                         || (millis () - clientProgressMs[num][slot] > NMEA_CLIENT_STALL_MS))
                   tcpClient[num][slot].stop ();
               }
 
