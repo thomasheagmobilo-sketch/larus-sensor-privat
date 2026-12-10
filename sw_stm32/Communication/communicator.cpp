@@ -219,7 +219,7 @@ communicator_runnable (void*)
 	    update_system_state_set (D_GNSS_AVAILABLE);
 
 	  if ((have_first_GNSS_fix == false)
-	      && ((coordinates.sat_fix_type & 0x03) != SAT_FIX_NONE))
+	      && (coordinates.sat_fix_type & SAT_FIX)) // a heading brings no position
 	    {
 	      have_first_GNSS_fix = true;
 	      organizer.update_magnetic_induction_data (coordinates.latitude,

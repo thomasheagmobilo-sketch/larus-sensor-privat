@@ -110,7 +110,7 @@ re_initialize: // in case of USART hangup
       // the display shows them as missing instead of the last values
       if( system_state & MTI_SENSOR_AVAILABE)
 	format_NMEA_string_fast( state_vector, NMEA_buf, horizon_available,
-				 (coordinates.sat_fix_type & 0x03) != 0);
+				 (coordinates.sat_fix_type & SAT_FIX) != 0);
 #if NMEA_DECIMATION_RATIO == 0
       GNSS_data_guard.lock();
 	  format_NMEA_string_slow( observations, coordinates, state_vector, fw_version, NMEA_buf,
