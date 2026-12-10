@@ -329,14 +329,21 @@ void handleUartBridge (void)
   for (int num = 0; num < NUM_COM; ++num)
     {
       // TCP -> UART
-      for (int slot = 0; slot < MAX_NMEA_CLIENTS; ++slot)
+      // start with another client each time, one flooding the port must not
+      // take all the room the UART offers
+      static unsigned firstSlot[NUM_COM];
+      firstSlot[num] = (firstSlot[num] + 1) % MAX_NMEA_CLIENTS;
+      for (int turn = 0; turn < MAX_NMEA_CLIENTS; ++turn)
         {
+          int slot = (firstSlot[num] + turn) % MAX_NMEA_CLIENTS;
           if (tcpClient[num][slot])
             {
               uint16_t n = 0;
               // only what the UART takes at once: write() would block loop(),
               // and a flooding client then lets received NMEA data overflow
               int room = COM[num]->availableForWrite ();
+              if (room < 82) // longest NMEA sentence: do not cut lines needlessly
+                continue;
               while (tcpClient[num][slot].available () && (n < BUFFER_SIZE - 1) && (n < room))
                 netToUartBuf[n++] = tcpClient[num][slot].read ();
               COM[num]->write (netToUartBuf, n);

@@ -436,7 +436,8 @@ bool WlanLinkClient::exchangeOnce (uint8_t frameType, uint32_t sequenceNo,
       // (smaller) capacity we can't fit it in.
       // never clock out more than any real response could hold: a header that
       // passes the CRC16 by chance could otherwise stall the loop for minutes
-      drainResponseBytes (bytesToRead < 8192u ? bytesToRead : 8192u);
+      uint64_t total = (uint64_t) respHeaderOut.payload_length + extraTrailerBytes;
+      drainResponseBytes (total < 8192u ? (uint32_t) total : 8192u);
       deassertChipSelect ();
       WLAN_LOG_RAW_RESPONSE_HEADER ();
       WLAN_LOG ("[WLAN] frame 0x%02X seq=%lu: response payload too big (%lu bytes, capacity %u) - treating as transport failure\n",
