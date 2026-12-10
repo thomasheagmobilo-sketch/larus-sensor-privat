@@ -37,6 +37,8 @@
 #include "uSD_handler.h"
 #include "fatfs_access.h"
 #include "watchdog_handler.h"
+
+#define LOG_FAILURE_LIMIT 5
 #include "magnetic_induction_report.h"
 #include "persistent_data_file.h"
 #include "system_state.h"
@@ -395,6 +397,8 @@ restart:
   // LED on to signal "uSD active"
   HAL_GPIO_WritePin (LED_STATUS1_GPIO_Port, LED_STATUS2_Pin, GPIO_PIN_SET);
 
+  FIL the_file; // uSD task stack: in RAM, not CCM
+
   if( read_software_update())
       {
       // A newer image was just staged. Don't jump directly - the
@@ -402,8 +406,7 @@ restart:
       // Reset instead; jump_to_pending_flash_update_if_any() picks it up
       // next boot, before the watchdog is armed again.
       fatfs_lock ();
-      FIL report_file; // uSD task stack: in RAM, not CCM
-      write_reboot_report ("firmware update from the SD card", report_file);
+      write_reboot_report ("firmware update from the SD card", the_file);
       fatfs_unlock ();
       reset_by_watchdog( "firmware update from the SD card");
       }
@@ -420,8 +423,6 @@ restart:
   setup_file_handling_completed.signal();
 
   delay( 100); // give communicator a moment to initialize
-
-  FIL the_file;
 
   fresult = f_open (&the_file, (char *)"sensor.readings", FA_READ);
   dump_sensor_readings = (fresult == FR_OK);
@@ -449,6 +450,7 @@ restart:
     }
 
   uint32_t sd_full_retry_iterations = 0;
+  unsigned log_failures = 0; // consecutive, a single SD error must not end the logging
 
   // repeat writing log files for all successive flights
   while(true)
@@ -532,12 +534,27 @@ restart:
       next = out_filename;
       append_string( next, "logger/");
       next = format_date_time( next, coordinates);
+      char * name_end = next;
       append_string( next, ".lrsx");
+
+      // Without new GNSS data the time stamp repeats: never overwrite a file.
+      for( unsigned number = 1; (number < 100) && (f_stat( out_filename, &filinfo) == FR_OK); ++number)
+	{
+	  next = name_end;
+	  *next++ = '_';
+	  format_2_digits( next, number);
+	  append_string( next, ".lrsx");
+	}
 
       bool success = flex_file.open(out_filename);
       if ( not success)
 	{
 	  fatfs_unlock(); // don't wedge wlan_link_handler_task out forever over a logging failure
+	  if( ++log_failures < LOG_FAILURE_LIMIT)
+	    {
+	      delay( 2000);
+	      continue;
+	    }
 	  while( true)
 	    {
 		notify_take (true); // wait for synchronization by crash detection
@@ -569,6 +586,8 @@ restart:
 	    {
 	      file_sync_counter = 0;
 	      success &= flex_file.sync_file();
+	      if( success)
+		log_failures = 0;
 	    }
 
 	  if( not success)
@@ -578,6 +597,12 @@ restart:
 	      fatfs_unlock(); // don't wedge wlan_link_handler_task out forever over a logging failure
 
 	      HAL_GPIO_WritePin (LED_STATUS1_GPIO_Port, LED_STATUS2_Pin, GPIO_PIN_RESET);
+	      // try a new file, a full card is then found by the free space check
+	      if( ++log_failures < LOG_FAILURE_LIMIT)
+		{
+		  delay( 2000);
+		  break;
+		}
 	      while( true)
 		{
 		notify_take (true); // wait for synchronization by crash detection
