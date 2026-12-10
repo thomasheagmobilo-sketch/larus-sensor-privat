@@ -201,8 +201,8 @@ static void handleBluetoothBridge (void)
       while (COM[num]->available () && (uartToNetLen[num] < BUFFER_SIZE - 1))
         uartToNetBuf[num][uartToNetLen[num]++] = COM[num]->read ();
 
-      if (num != 1) // not back to the RS232 port it came from
-        COM[1]->write (uartToNetBuf[num], uartToNetLen[num]); // echo to RS232 output
+      // also for data from RS232 itself: installations use the box to pass them on
+      COM[1]->write (uartToNetBuf[num], uartToNetLen[num]); // echo to RS232 output
       // non-blocking: if btTxTask is behind (stalled peer), drop this chunk
       if (btRunning && SerialBT.hasClient ())
         xRingbufferSend (btTxRingbuf, uartToNetBuf[num], uartToNetLen[num], 0);
@@ -366,9 +366,9 @@ void handleUartBridge (void)
           // debug console) - that would mix live NMEA/telemetry traffic
           // into the debug log output. The TCP path below carries this data
           // to the network; COM[1] (RS232) still gets it since that's a real
-          // hardware output some external device may depend on.
-          if (num != 1) // not back to the RS232 port it came from
-            COM[1]->write (uartToNetBuf[num] + had, uartToNetLen[num] - had);
+          // hardware output some external device may depend on - also for data
+          // from RS232 itself, installations use the box to pass them on.
+          COM[1]->write (uartToNetBuf[num] + had, uartToNetLen[num] - had);
         }
 
       uint16_t length = uartToNetLen[num];
