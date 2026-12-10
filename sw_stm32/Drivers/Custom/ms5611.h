@@ -29,7 +29,7 @@ public:
   bool start_temperature_conversion( void);
 
 private:
-  inline uint16_t read_coef (uint8_t coef_num);
+  bool read_coef (uint8_t coef_num, uint16_t &value);
   inline uint8_t get_crc4 ();
   inline void calibrate( const uint32_t D1, const uint32_t D2);
   inline uint32_t read_24_bits();

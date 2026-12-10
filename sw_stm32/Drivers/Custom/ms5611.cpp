@@ -212,13 +212,15 @@ bool MS5611::update (void)
 	return true;
 }
 
-inline uint16_t MS5611::read_coef (uint8_t coef_num)
+inline bool MS5611::read_coef (uint8_t coef_num, uint16_t &value)
 {
 	static const uint8_t RX_BUFLEN = 2;
 	uint8_t Buffer_Rx[RX_BUFLEN];
 	uint8_t reg = CMD_PROM_RD + coef_num * 2;
-	I2C_ReadRegister (MS5611_I2C, I2C_address, reg, 1, Buffer_Rx, RX_BUFLEN);
-	return (Buffer_Rx[0] << 8) + Buffer_Rx[1];
+	if( I2C_OK != I2C_ReadRegister (MS5611_I2C, I2C_address, reg, 1, Buffer_Rx, RX_BUFLEN))
+		return false;
+	value = (Buffer_Rx[0] << 8) + Buffer_Rx[1];
+	return true;
 }
 
 inline uint32_t MS5611::getRawDx (uint8_t cmd)
@@ -238,11 +240,15 @@ bool MS5611::initialize (void)
 		vTaskDelay (5);
 
 		for (uint8_t j = 0; j < 8; j++)
-			PromData[j] = read_coef (j);
+			if( ! read_coef (j, PromData[j]))
+				return false;
 
 		uint8_t us_expectedCRC = PromData[7] & 0x000F;
 		uint8_t uc_CRC = get_crc4 ();
-		ASSERT(uc_CRC == us_expectedCRC);
+		// no ASSERT: this also runs in flight after a bus error, the caller
+		// retries. A reset would restart attitude and vario.
+		if( uc_CRC != us_expectedCRC)
+			return false;
 
 		if(true == start_temperature_conversion ())
 		{
