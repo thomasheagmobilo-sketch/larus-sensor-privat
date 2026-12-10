@@ -1759,10 +1759,13 @@ static bool isOwnHostName (String host)
   if (colon >= 0)
     host = host.substring (0, colon);
   host.toLowerCase ();
+  if (host.endsWith ("."))
+    host.remove (host.length () - 1);
   IPAddress address;
   return address.fromString (host) || (host.indexOf ('.') < 0) || host.endsWith (".local")
          || host.endsWith (".lan") || host.endsWith (".home") || host.endsWith (".home.arpa")
-         || host.endsWith (".fritz.box") || host.endsWith (".speedport.ip");
+         || host.endsWith (".fritz.box") || host.endsWith (".speedport.ip")
+         || host.endsWith (".localdomain") || host.endsWith (".internal");
 }
 
 static bool isCrossSite (void)

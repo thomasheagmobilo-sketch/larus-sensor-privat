@@ -63,6 +63,7 @@ static WiFiServer server_2 (SERIAL2_TCP_PORT);
 static WiFiServer *tcpServer[NUM_COM] = { &server_0, &server_1, &server_2 };
 static WiFiClient tcpClient[NUM_COM][MAX_NMEA_CLIENTS];
 //!< a client that took no data for this long is dropped
+#define NMEA_CLIENT_EVICT_MS   2000u
 #define NMEA_CLIENT_STALL_MS   5000u
 static unsigned long clientProgressMs[NUM_COM][MAX_NMEA_CLIENTS];
 
@@ -211,7 +212,8 @@ void handleUartBridge (void)
           // A phone that left the network without closing its connection looks
           // connected until the next failed send, and with no data to send
           // forever. If all slots are taken, the newcomer therefore replaces
-          // the client that has taken no data for the longest time.
+          // the client that has taken no data for the longest time - but not
+          // a healthy one: then the newcomer is refused.
           int use = 0;
           for (int slot = 0; slot < MAX_NMEA_CLIENTS; ++slot)
             {
@@ -223,11 +225,20 @@ void handleUartBridge (void)
               if (millis () - clientProgressMs[num][slot] > millis () - clientProgressMs[num][use])
                 use = slot;
             }
-          if (tcpClient[num][use])
-            tcpClient[num][use].stop ();
-          tcpClient[num][use] = tcpServer[num]->accept ();
-          tcpClient[num][use].setTimeout (NMEA_CLIENT_TIMEOUT_MS);
-          clientProgressMs[num][use] = millis ();
+          if (tcpClient[num][use] && tcpClient[num][use].connected ()
+              && (millis () - clientProgressMs[num][use] < NMEA_CLIENT_EVICT_MS))
+            {
+              WiFiClient rejected = tcpServer[num]->accept ();
+              rejected.stop ();
+            }
+          else
+            {
+              if (tcpClient[num][use])
+                tcpClient[num][use].stop ();
+              tcpClient[num][use] = tcpServer[num]->accept ();
+              tcpClient[num][use].setTimeout (NMEA_CLIENT_TIMEOUT_MS);
+              clientProgressMs[num][use] = millis ();
+            }
         }
     }
 
