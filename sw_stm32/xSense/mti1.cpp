@@ -215,6 +215,10 @@ static void run (void*)
 #endif
 restart:
 
+  // set again when measurements arrive: without them the computations stand
+  // still and their last results must not be reported as current
+  update_system_state_clear (MTI_SENSOR_AVAILABE);
+
   acquire_privileges();
   init_ports_and_reset_mti ();
   drop_privileges();
@@ -244,7 +248,6 @@ restart:
 
       if (check_for_correct_configuration (buf + 4)) // skip header -> + 4
 	{
-	  update_system_state_set (MTI_SENSOR_AVAILABE);
 	  break; // now correct configuration has been confirmed
 	}
 
@@ -264,7 +267,6 @@ restart:
       readDataFrom_MTI (&IMU_interface, buf);
       if (check_for_correct_configuration (buf + 2))
 	{
-	  update_system_state_set (MTI_SENSOR_AVAILABE);
 	  break; // now correct configuration has been confirmed
 	}
     }
@@ -292,6 +294,7 @@ restart:
 	goto restart;
 
       readDataFrom_MTI (&IMU_interface, buf);
+      update_system_state_set (MTI_SENSOR_AVAILABE);
 
       sync_communicator (); // trigger computations @ 100Hz
     }

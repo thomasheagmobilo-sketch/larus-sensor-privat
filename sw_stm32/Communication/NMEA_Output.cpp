@@ -106,8 +106,11 @@ re_initialize: // in case of USART hangup
 
       horizon_available = (system_state & HORIZON_NOT_AVAILABLE) == 0;
 
-      format_NMEA_string_fast( state_vector, NMEA_buf, horizon_available,
-			       (coordinates.sat_fix_type & 0x03) != 0);
+      // attitude, vario and wind stand still without the IMU: send nothing then,
+      // the display shows them as missing instead of the last values
+      if( system_state & MTI_SENSOR_AVAILABE)
+	format_NMEA_string_fast( state_vector, NMEA_buf, horizon_available,
+				 (coordinates.sat_fix_type & 0x03) != 0);
 #if NMEA_DECIMATION_RATIO == 0
       GNSS_data_guard.lock();
 	  format_NMEA_string_slow( observations, coordinates, state_vector, fw_version, NMEA_buf);
@@ -132,6 +135,8 @@ re_initialize: // in case of USART hangup
 	}
 
       NMEA_buf.length = next - NMEA_buf.string;
+      if( NMEA_buf.length == 0)
+	continue; // the serial drivers take an empty block as an error
 
 #if ACTIVATE_USB_NMEA
       // the class data only exists while a USB host has configured the device,
