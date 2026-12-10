@@ -409,7 +409,9 @@ async function refreshFiles() {
   try {
     const r = await fetch('/files');
     // a last element {"truncated":true}: the listing hit its entry cap, see handleFilesList()
+    if (!r.ok) throw new Error(await r.text());
     const list = await r.json();
+    if (list.some(f => f.incomplete)) throw new Error('incomplete');
     const cut = list.length > 0 && list[list.length - 1].truncated === true;
     if (cut) list.pop();
     document.getElementById('filesTruncatedBanner').style.display = cut ? 'block' : 'none';
@@ -524,7 +526,10 @@ async function downloadAllFiles() {
 
   try {
     const r = await fetch('/files', { signal });
-    const files = sortFilesByDateDesc((await r.json()).filter(f => !f.truncated));
+    if (!r.ok) throw new Error(await r.text());
+    const list = await r.json();
+    if (list.some(f => f.incomplete)) throw new Error('file list incomplete (link error) - try again');
+    const files = sortFilesByDateDesc(list.filter(f => !f.truncated));
     for (let i = 0; i < files.length; ++i) {
       const f = files[i];
       const progressPrefix = 'Downloading ' + (i + 1) + '/' + files.length + ' ';
@@ -1224,6 +1229,7 @@ async function refreshFiles() {
     const r = await fetch('/files?root=1', { cache: 'no-store' });
     if (!r.ok) throw new Error(await r.text());
     const list = await r.json();
+    if (list.some(f => f.incomplete)) throw new Error('file list incomplete (link error) - try again');
     truncated.style.display = list.some(f => f.truncated) ? 'block' : 'none';
     files = list.filter(f => !f.truncated).sort((a, b) => a.name.localeCompare(b.name));
   } catch (e) {
@@ -1457,6 +1463,7 @@ static void handleFilesList (void)
   bool first = true;
   uint32_t entryCount = 0;
   uint32_t startMs = millis ();
+  bool incomplete = false;
   // Bounded to avoid ever looping forever on a persistent link problem.
   // ~1.2ms/entry measured on real hardware (see the listing-duration log
   // below), so even the full WLAN_LINK_MAX_LISTED_FILES takes low single-
@@ -1469,13 +1476,14 @@ static void handleFilesList (void)
       wlan_link_list_response_payload_t entry;
       if (! wlanLink.listRequest (index, entry, root))
         {
-          if (root && (index == 0))
+          if (! streaming)
             {
               // also what an STM32 build without ROOT_LIST_REQUEST answers (NACK)
-              server.send (502, "text/plain", "listing failed - STM32 firmware too old, or no link");
+              server.send (502, "text/plain", "listing failed - no card, card busy, no link or STM32 firmware too old");
               return;
             }
-          break; // link problem - return what we have so far
+          incomplete = true; // the status 200 is already sent: mark the body
+          break;
         }
       if (! entry.has_entry)
         break; // end of the list
@@ -1525,6 +1533,8 @@ static void handleFilesList (void)
   // sent before the entries are counted); the pages remove it again.
   if (truncated)
     json += ",{\"truncated\":true}";
+  if (incomplete)
+    json += ",{\"incomplete\":true}";
   json += "]";
   if (! streaming)
     {
@@ -1576,6 +1586,9 @@ static bool resyncDownloadSession (const char *filename, uint32_t expectedFileSi
         }
       if (! ok)
         return false; // catch-up itself desynced/failed - not worth recursing into another resync
+      handleUartBridge (); // the catch-up can take tens of seconds
+      if (! server.client ().connected ())
+        return false;
     }
 
   return true;
@@ -1737,8 +1750,25 @@ static void handleFileDownload (void)
 
 //! A browser names the page that sent a POST in the Origin header. Reject
 //! requests from foreign web pages (CSRF); tools without Origin still work.
+//! A foreign page can point its own host name to this box (DNS rebinding);
+//! Origin and Host then agree. Accept only names no public DNS can hand out:
+//! an IP address, a name without a dot, or a local domain.
+static bool isOwnHostName (String host)
+{
+  int colon = host.lastIndexOf (':');
+  if (colon >= 0)
+    host = host.substring (0, colon);
+  host.toLowerCase ();
+  IPAddress address;
+  return address.fromString (host) || (host.indexOf ('.') < 0) || host.endsWith (".local")
+         || host.endsWith (".lan") || host.endsWith (".home") || host.endsWith (".home.arpa")
+         || host.endsWith (".fritz.box") || host.endsWith (".speedport.ip");
+}
+
 static bool isCrossSite (void)
 {
+  if (! isOwnHostName (server.hostHeader ()))
+    return true;
   if (! server.hasHeader ("Origin"))
     return false;
   String origin = server.header ("Origin");

@@ -14,7 +14,7 @@ with the esp32:esp32 board core installed:
     arduino-cli config add board_manager.additional_urls \
         https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
     arduino-cli core update-index
-    arduino-cli core install esp32:esp32
+    arduino-cli core install esp32:esp32@3.3.12
 
 Also requires esptool (pip install esptool, or the venv from "Python
 environment setup" in the ESP32 README) to merge the individual pieces
@@ -140,7 +140,7 @@ def check_esp32_core_installed():
         "  arduino-cli config add board_manager.additional_urls "
         "https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json\n"
         "  arduino-cli core update-index\n"
-        "  arduino-cli core install esp32:esp32\n"
+        "  arduino-cli core install esp32:esp32@3.3.12\n"
     )
 
 

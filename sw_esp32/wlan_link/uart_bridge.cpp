@@ -17,6 +17,7 @@
 #include <lwip/sockets.h>
 
 #define NUM_COM   3
+#define UART_RX_BUFFER_SIZE 4096
 
 // COM[0]/Serial is also the USB/programmer debug console (see the doc
 // comment below `COM[0]->write` further down) - 115200, not 38400 like
@@ -93,6 +94,10 @@ static StaticTask_t btTxTaskTcb;
 void setupUartBridge (void)
 {
   COM[0]->begin (UART_BAUD0, SERIAL_PARAM0, SERIAL0_RXPIN, SERIAL0_TXPIN);
+  // The default 256 byte buffer overflows while loop() is busy with a web
+  // request (about 20 ms of data at 115200 baud).
+  COM[1]->setRxBufferSize (UART_RX_BUFFER_SIZE);
+  COM[2]->setRxBufferSize (UART_RX_BUFFER_SIZE);
   COM[1]->begin (UART_BAUD1, SERIAL_PARAM1, SERIAL1_RXPIN, SERIAL1_TXPIN);
   COM[2]->begin (UART_BAUD2, SERIAL_PARAM2, SERIAL2_RXPIN, SERIAL2_TXPIN);
 
@@ -126,7 +131,7 @@ static void btTxTask (void *)
 static void tryStartBluetooth (void)
 {
   btLastStartAttemptMs = millis ();
-  btRunning = SerialBT.begin (btDeviceName);
+  btRunning = static_cast<bool> (SerialBT.begin (btDeviceName));
   if (! btRunning)
     SerialBT.end (); // release a half-initialized stack before the next attempt
   Serial.print ("Bluetooth: ");
@@ -203,25 +208,26 @@ void handleUartBridge (void)
     {
       if (tcpServer[num]->hasClient ())
         {
-          bool placed = false;
+          // A phone that left the network without closing its connection looks
+          // connected until the next failed send, and with no data to send
+          // forever. If all slots are taken, the newcomer therefore replaces
+          // the client that has taken no data for the longest time.
+          int use = 0;
           for (int slot = 0; slot < MAX_NMEA_CLIENTS; ++slot)
             {
               if ((! tcpClient[num][slot]) || (! tcpClient[num][slot].connected ()))
                 {
-                  if (tcpClient[num][slot])
-                    tcpClient[num][slot].stop ();
-                  tcpClient[num][slot] = tcpServer[num]->accept ();
-                  tcpClient[num][slot].setTimeout (NMEA_CLIENT_TIMEOUT_MS);
-                  clientProgressMs[num][slot] = millis ();
-                  placed = true;
+                  use = slot;
                   break;
                 }
+              if (millis () - clientProgressMs[num][slot] > millis () - clientProgressMs[num][use])
+                use = slot;
             }
-          if (! placed) // no free slot - reject
-            {
-              WiFiClient rejected = tcpServer[num]->accept ();
-              rejected.stop ();
-            }
+          if (tcpClient[num][use])
+            tcpClient[num][use].stop ();
+          tcpClient[num][use] = tcpServer[num]->accept ();
+          tcpClient[num][use].setTimeout (NMEA_CLIENT_TIMEOUT_MS);
+          clientProgressMs[num][use] = millis ();
         }
     }
 

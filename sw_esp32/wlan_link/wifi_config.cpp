@@ -291,6 +291,16 @@ void handleWifiLoop (void)
           retryInProgress = false;
           currentMode = WIFI_CONFIG_MODE_STA;
           staLostSinceMs = 0;
+          if (WiFi.softAPgetStationNum () > 0)
+            {
+              // a device joined the access point during the probe and uses it
+              retryInProgress = false;
+              currentMode = WIFI_CONFIG_MODE_AP;
+              lastRetryAttemptMs = now;
+              WiFi.disconnect ();
+              WiFi.mode (WIFI_AP);
+              return;
+            }
           WiFi.softAPdisconnect (true);
           WiFi.mode (WIFI_STA);
           restoreFullTxPowerForStation ();
@@ -306,7 +316,14 @@ void handleWifiLoop (void)
           // a configured-but-absent network (retried every
           // STA_RETRY_INTERVAL_MS) keeps WiFi from ever switching off.
           unsigned long idleSinceMs = apIdleSinceMs;
-          startAccessPoint (); // undo the WIFI_AP_STA probe, resume pure AP
+          if (WiFi.softAPgetStationNum () > 0)
+            {
+              WiFi.disconnect (); // setting up the AP again would drop that device
+              WiFi.mode (WIFI_AP);
+              lastRetryAttemptMs = now;
+            }
+          else
+            startAccessPoint (); // undo the WIFI_AP_STA probe, resume pure AP
           apIdleSinceMs = idleSinceMs;
         }
       return;
