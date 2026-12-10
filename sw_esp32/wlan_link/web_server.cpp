@@ -536,7 +536,7 @@ async function downloadAllFiles() {
     const list = await r.json();
     if (list.some(f => f.incomplete)) throw new Error('file list incomplete (link error) - try again');
     const files = sortFilesByDateDesc(list.filter(f => !f.truncated));
-    const failed = []; // skipped; three in a row mean the link is gone
+    const failed = []; // skipped; stop after three failures in a row that are not about the name
     let inARow = 0;
     for (let i = 0; i < files.length; ++i) {
       const f = files[i];
@@ -545,8 +545,9 @@ async function downloadAllFiles() {
       const resp = await fetch('/files/download?name=' + encodeURIComponent(f.name), { signal });
       if (!resp.ok) {
         failed.push(f.name);
-        if (++inARow >= 3) {
-          status.textContent = 'Failed on ' + f.name + ' (' + await resp.text() + ') - stopped.';
+        const why = await resp.text();
+        if (!/file not found|invalid filename|name too long/.test(why) && ++inARow >= 3) {
+          status.textContent = 'Stopped (' + why + '). Failed: ' + failed.join(', ');
           return;
         }
         continue;
@@ -1273,7 +1274,7 @@ async function deleteOne(name) {
 async function downloadAll() {
   busy = true; updateButtons();
   const progress = document.getElementById('progress');
-  const failed = []; // skipped; three in a row mean the link is gone
+  const failed = []; // skipped; stop after three failures in a row that are not about the name
   let inARow = 0;
   try {
     for (let i = 0; i < files.length; ++i) {
@@ -1282,7 +1283,9 @@ async function downloadAll() {
       const r = await fetch('/files/download?root=1&name=' + encodeURIComponent(f.name));
       if (!r.ok) {
         failed.push(f.name);
-        if (++inARow >= 3) throw new Error(f.name + ': ' + await r.text());
+        const why = await r.text();
+        if (!/file not found|invalid filename|name too long/.test(why) && ++inARow >= 3)
+          throw new Error(why + ' - failed: ' + failed.join(', '));
         continue;
       }
       inARow = 0;
