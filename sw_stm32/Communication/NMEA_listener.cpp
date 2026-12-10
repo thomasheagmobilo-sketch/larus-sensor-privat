@@ -54,6 +54,7 @@ void NMEA_listener_task_runnable( void *)
 	  if ('$' == rxByte)
 	    {
 	      i=0;
+	      len=0; // forget the end of a sentence that was cut off
 	    }
 	  if (i < MAX_LEN -1)
 	    {
@@ -83,7 +84,8 @@ void NMEA_listener_task_runnable( void *)
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_MC;
 			  can_packet.data_h[1] = 0;
 			  can_packet.data_f[1] = value;
-			  CAN_enqueue(can_packet, portMAX_DELAY);
+			  if (__builtin_isfinite (can_packet.data_f[1])) // never forward NaN / infinity
+			    CAN_enqueue(can_packet, portMAX_DELAY);
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,BAL,",13) == 0)
 			{
@@ -92,7 +94,8 @@ void NMEA_listener_task_runnable( void *)
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_BALLAST_FRACTION;
 			  can_packet.data_h[1] = 0;
 			  can_packet.data_f[1] = value;
-			  CAN_enqueue(can_packet, portMAX_DELAY);
+			  if (__builtin_isfinite (can_packet.data_f[1])) // never forward NaN / infinity
+			    CAN_enqueue(can_packet, portMAX_DELAY);
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,BUGS,",14) == 0)
 			{
@@ -110,7 +113,8 @@ void NMEA_listener_task_runnable( void *)
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_BUGS;
 			  can_packet.data_h[1] = 0;
 			  can_packet.data_f[1] = value;
-			  CAN_enqueue(can_packet, portMAX_DELAY);
+			  if (__builtin_isfinite (can_packet.data_f[1])) // never forward NaN / infinity
+			    CAN_enqueue(can_packet, portMAX_DELAY);
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,QNH,",13) == 0)
 			{
@@ -119,7 +123,8 @@ void NMEA_listener_task_runnable( void *)
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_QNH;
 			  can_packet.data_h[1] = 0;
 			  can_packet.data_f[1] = value * 100.0f; // NMEA hPa -> CAN Pa
-			  CAN_enqueue(can_packet, portMAX_DELAY);
+			  if (__builtin_isfinite (can_packet.data_f[1])) // never forward NaN / infinity
+			    CAN_enqueue(can_packet, portMAX_DELAY);
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,CIR,0",14) == 0)  //Circling 0 => STF mode
 			{
