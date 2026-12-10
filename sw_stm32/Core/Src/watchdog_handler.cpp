@@ -34,6 +34,10 @@ COMMON Semaphore watchdog_activator(1,0,(char *)"WATCH_ACTIVATOR");
 
 static COMMON WWDG_HandleTypeDef WwdgHandle;
 #include "watchdog_handler.h"
+extern char *crashfile; // uSD_helpers.cpp, in COMMON
+
+//! after a crash the uSD task has this long (x 40ms) to save its data and reset
+#define CRASH_RESET_ROUNDS 50
 
 bool SD_is_plugged_in( void)
 {
@@ -84,6 +88,7 @@ void watchdog_runnable (void*)
   bool sd_was_plugged = SD_is_plugged_in();
 
   uint8_t rythm = 0;
+  unsigned rounds_since_crash = 0;
   for (synchronous_timer t (40); true;)
     {
       t.sync ();
@@ -98,6 +103,15 @@ void watchdog_runnable (void*)
       if( watchdog_actual < watchdog_min)
 	watchdog_min = watchdog_actual;
 #endif
+      // Only the uSD task resets after a crash, and it can be stuck: no card,
+      // a failing HAL_SD_Init(), a long SD time-out or a lock held by the
+      // crashed task. Then stop feeding the watchdog, it resets after its
+      // grace period.
+      if( (crashfile != 0) && (rounds_since_crash >= CRASH_RESET_ROUNDS))
+	continue;
+      if( crashfile != 0)
+	++rounds_since_crash;
+
       HAL_WWDG_Refresh (&WwdgHandle);
 
       if( (false == sd_was_plugged) && SD_is_plugged_in())
