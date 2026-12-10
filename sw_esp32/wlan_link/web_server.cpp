@@ -229,7 +229,7 @@ WiFi device.</p>
 <button id="downloadAllButton">Download all</button>
 <span id="downloadAllStatus"></span>
 <table id="fileTable">
-  <thead><tr><th>File</th><th>Size</th><th>Modified</th><th></th></tr></thead>
+  <thead><tr><th>File</th><th>Size</th><th>Modified (UTC)</th><th></th></tr></thead>
   <tbody id="fileTableBody"></tbody>
 </table>
 <div id="filePager" style="display:none">
@@ -456,7 +456,8 @@ function renderFilePage() {
     // why "&& !loggingPausedByUser" is needed alongside loggingActive
     const disable = (lastStatus && (!lastStatus.memory.present ||
       (lastStatus.status.loggingActive && !lastStatus.status.loggingPausedByUser))) ? 'disabled' : '';
-    const modified = fatDateTimeToDate(f.fatDate, f.fatTime).toLocaleString();
+    // the box stamps files with GNSS time (UTC); none before the first fix
+    const modified = f.fatDate ? fatDateTimeToDate(f.fatDate, f.fatTime).toLocaleString() : '-';
     tr.innerHTML = '<td></td><td>' + humanSize(f.size) + '</td><td>' + modified + '</td>' +
       '<td class="file-actions"><button>Download</button><button ' + disable + '>Delete</button></td>';
     tr.cells[0].textContent = f.name; // never as HTML
@@ -1172,7 +1173,7 @@ button { padding: 0.3em 0.8em; }
   <span id="progress" class="small"></span>
 </div>
 <table>
-  <thead><tr><th>Name</th><th>Size</th><th class="mod">Modified</th><th></th></tr></thead>
+  <thead><tr><th>Name</th><th>Size</th><th class="mod">Modified (UTC)</th><th></th></tr></thead>
   <tbody id="fileTableBody"><tr><td colspan="4">Loading...</td></tr></tbody>
 </table>
 <h2>Audio levels</h2>
