@@ -251,6 +251,9 @@ void can_driver_t::initialize(void)
   CANx->IER |= CAN_IT_RX_FIFO0_MSG_PENDING; // enable CANx FIFO 0 RX interrupt
   CANx->IER |= CAN_IER_BOFIE | CAN_IER_LECIE | CAN_IER_EPVIE | CAN_IER_EWGIE | CAN_IER_ERRIE;
 
+  // frames queued before a bus error are out of date after the pause
+  TX_queue.reset();
+
   locked = false; // allow usage now
 }
 

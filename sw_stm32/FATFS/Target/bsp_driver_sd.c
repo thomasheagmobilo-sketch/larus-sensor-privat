@@ -201,6 +201,12 @@ __weak uint8_t BSP_SD_ReadBlocks_DMA(uint32_t *pData, uint32_t ReadAddr, uint32_
     __HAL_SD_DISABLE_IT(&hsd, SDIO_IT_DCRCFAIL | SDIO_IT_DTIMEOUT | SDIO_IT_RXOVERR | SDIO_IT_DATAEND);
     hsd.Instance->DCTRL = 0U;
     (void)HAL_DMA_Abort(hsd.hdmarx); /* does nothing if it was not started */
+    __HAL_SD_CLEAR_FLAG(&hsd, SDIO_STATIC_DATA_FLAGS);
+    /* the card may have accepted the command and keep sending */
+    if (HAL_SD_GetCardState(&hsd) == HAL_SD_CARD_SENDING)
+    {
+      (void)SDMMC_CmdStopTransfer(hsd.Instance);
+    }
   }
 
   return sd_state;
