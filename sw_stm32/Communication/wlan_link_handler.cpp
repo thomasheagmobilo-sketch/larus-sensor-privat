@@ -124,6 +124,7 @@ COMMON static Semaphore download_slot1_free  (1, 0, (char*) "DL_S1_FREE");
 COMMON static Semaphore *download_slot_ready[2];
 COMMON static Semaphore *download_slot_free[2];
 COMMON static Semaphore download_prefetch_stopped (1, 0, (char*) "DL_PF_STOP"); // signaled once the prefetch task has noticed download.active==false and stopped touching download.file
+COMMON static Semaphore download_session_started (1, 0, (char*) "DL_START");
 
 struct download_state_t
 {
@@ -638,6 +639,7 @@ static bool arm_ready_and_transmit (uint8_t *data, uint16_t len)
   register_SPI_usertask (&hspi2);
   ASSERT (len <= sizeof(tx_scratch_rx_buffer));
   reset_spi2_before_arm ();
+  xTaskNotifyStateClear (NULL); // a late one of the previous transfer is not for this one
   HAL_StatusTypeDef status = HAL_SPI_TransmitReceive_DMA (&hspi2, data, tx_scratch_rx_buffer, len);
   if (HAL_OK != status)
     {
@@ -678,6 +680,7 @@ static bool arm_ready_and_receive (uint8_t *data, uint16_t len)
 {
   register_SPI_usertask (&hspi2);
   reset_spi2_before_arm ();
+  xTaskNotifyStateClear (NULL); // a late one of the previous transfer is not for this one
   HAL_StatusTypeDef status = HAL_SPI_Receive_DMA (&hspi2, data, len);
   if (HAL_OK != status)
     {
@@ -726,6 +729,7 @@ static bool arm_ready_for_header (wlan_link_frame_header_t *header, uint32_t tim
 
   register_SPI_usertask (&hspi2);
   reset_spi2_before_arm ();
+  xTaskNotifyStateClear (NULL); // a late one of the previous transfer is not for this one
   HAL_StatusTypeDef status = HAL_SPI_Receive_DMA (&hspi2, (uint8_t*) header, sizeof(*header));
   if (HAL_OK != status)
     {
@@ -836,6 +840,8 @@ static void discard_upload (void)
   upload.in_progress = false;
 }
 
+static void end_download_session (void);
+
 static void handle_upload_begin (const wlan_link_frame_header_t &header, const uint8_t *payload)
 {
   if (logging_active)
@@ -857,8 +863,9 @@ static void handle_upload_begin (const wlan_link_frame_header_t &header, const u
       return;
     }
 
-  if (upload.in_progress) // a previous upload wasn't cleanly finished - abandon it (also releases its lock)
-    discard_upload ();
+  // a previous upload or download wasn't cleanly finished - abandon it (also releases its lock)
+  discard_upload ();
+  end_download_session ();
 
   // held for the whole upload session (through UPLOAD_CHUNK/_END/_ABORT),
   // released in discard_upload() or at the end of handle_upload_end().
@@ -968,7 +975,15 @@ static void handle_upload_end (const wlan_link_frame_header_t &header, const uin
   // may have arrived out of order or been resent. Also covers completeness:
   // a gap left by a never-(re)sent chunk leaves stale bytes that won't
   // match either (FatFs doesn't zero-fill past the previous EOF).
-  FRESULT result = f_lseek (&upload.file, 0);
+  // f_sync() first: directory entry and FAT are written here, a failure must not be acknowledged
+  FRESULT result = f_sync (&upload.file);
+  if (result != FR_OK)
+    {
+      send_nack (header.sequence_no, WLAN_NACK_INTERNAL_ERROR);
+      discard_upload ();
+      return;
+    }
+  result = f_lseek (&upload.file, 0);
   uint32_t crc = wlan_link_crc32_init ();
   if (result == FR_OK)
     {
@@ -998,7 +1013,10 @@ static void handle_upload_end (const wlan_link_frame_header_t &header, const uin
       return;
     }
 
-  if (logging_active) // re-check right before committing to a reboot - see "Logging pause"
+  // Re-check right before committing to a reboot - see "Logging pause".
+  // logging_active alone stays false here: the logger waits for the SD lock
+  // this session holds, so a takeoff during the upload shows only in is_airborne().
+  if (logging_active || is_airborne ())
     {
       send_nack (header.sequence_no, WLAN_NACK_LOGGING_ACTIVE);
       discard_upload ();
@@ -1185,8 +1203,9 @@ static void handle_download_begin (const wlan_link_frame_header_t &header, const
       return;
     }
 
-  if (download.active) // a previous session wasn't cleanly ended - abandon it (also releases its lock)
-    end_download_session ();
+  // a previous download or upload wasn't cleanly ended - abandon it (also releases its lock)
+  end_download_session ();
+  discard_upload ();
 
   // held for the whole download session (through DOWNLOAD_CHUNK_REQUEST/
   // _END), released in end_download_session() - same reasoning as the
@@ -1218,8 +1237,10 @@ static void handle_download_begin (const wlan_link_frame_header_t &header, const
   reset_binary_semaphore (download_slot0_free, true);
   reset_binary_semaphore (download_slot1_free, true);
   reset_binary_semaphore (download_prefetch_stopped, false);
+  reset_binary_semaphore (download_session_started, false);
 
-  download.active = true; // download_prefetch_runnable() picks this up and starts reading ahead
+  download.active = true;
+  download_session_started.signal (); // download_prefetch_runnable() starts reading ahead
 
   wlan_link_download_begin_response_payload_t response;
   response.file_size = download.file_size;
@@ -1329,7 +1350,7 @@ static void handle_status_request (const wlan_link_frame_header_t &header)
   // trying here would just block for the full WLAN_LINK_SD_MUTEX_TIMEOUT_MS
   // and fail anyway; free/total space simply isn't available until logging
   // stops, same as list/download/upload/delete/format.
-  if (status.sd_card_present && (! logging_active)
+  if (status.sd_card_present && (! logging_active) && (! upload.in_progress) && (! download.active)
       && fatfs_lock (pdMS_TO_TICKS (WLAN_LINK_SD_MUTEX_TIMEOUT_MS)))
     {
       DWORD free_clusters = 0;
@@ -1470,7 +1491,11 @@ static void handle_delete_request (const wlan_link_frame_header_t &header, const
   char path[8 + WLAN_LINK_MAX_FILENAME + 1];
   make_file_path (path, sizeof(path), request->filename, sizeof(request->filename), root);
 
-  FRESULT result = f_unlink (path);
+  // f_unlink() also removes empty directories - deleting "logger" would end all logging
+  FILINFO filinfo;
+  FRESULT result = f_stat (path, &filinfo);
+  if (result == FR_OK)
+    result = (filinfo.fattrib & AM_DIR) ? FR_DENIED : f_unlink (path);
   invalidate_list_dir_cache (); // the directory's contents just changed - see its doc comment
   if ((result == FR_OK) && sd_card_has_room_for_logging ())
     logging_stopped_sd_full = false;
@@ -1619,8 +1644,10 @@ static void download_prefetch_runnable (void*)
 {
   for (;;)
     {
-      while (! download.active)
-	delay (20);
+      // One round per session, also for one that already ended again (empty
+      // file): end_download_session() waits for download_prefetch_stopped.
+      // Polling download.active missed such short sessions and hung it there.
+      download_session_started.wait ();
 
       uint32_t next_prefetch_index = 0;
 
@@ -1683,8 +1710,6 @@ static void download_prefetch_runnable (void*)
 // closed, the phone walks out of WiFi range) would leave the fatfs_lock()
 // held forever, permanently blocking uSD_handler_task's next flight.
 #define WLAN_LINK_SESSION_IDLE_TIMEOUT_MS  30000u
-#define WLAN_LINK_SESSION_IDLE_TIMEOUT_HEADER_WAITS \
-  ((WLAN_LINK_SESSION_IDLE_TIMEOUT_MS + WLAN_LINK_HEADER_TIMEOUT_MS - 1) / WLAN_LINK_HEADER_TIMEOUT_MS)
 
 //!< this executable owns SPI2 as a slave link to the ESP32
 void wlan_link_handler_runnable (void*)
@@ -1702,7 +1727,7 @@ void wlan_link_handler_runnable (void*)
   configure_wlan_link_gpio_and_spi ();
   register_SPI_usertask (&hspi2);
 
-  unsigned consecutive_header_timeouts = 0;
+  TickType_t last_session_frame = xTaskGetTickCount ();
 
   for (;;)
     {
@@ -1726,21 +1751,18 @@ void wlan_link_handler_runnable (void*)
       // DMA-reachable (non-CCM) target; see rx_header_buffer's declaration
       wlan_link_frame_header_t &header = rx_header_buffer;
 
+      // Measured from the last frame of the session itself: status, microphone
+      // and CAN polling must not keep an orphaned session (and its SD lock) alive.
+      if ((upload.in_progress || download.active)
+	  && ((xTaskGetTickCount () - last_session_frame) > pdMS_TO_TICKS (WLAN_LINK_SESSION_IDLE_TIMEOUT_MS)))
+	{
+	  discard_upload ();       // no-op if no upload is in progress
+	  end_download_session (); // no-op if no download is active
+	}
+
       // long idle waits between requests are normal here.
       if (! arm_ready_for_header (&header, WLAN_LINK_HEADER_TIMEOUT_MS))
-	{
-	  if (upload.in_progress || download.active)
-	    {
-	      if (++consecutive_header_timeouts >= WLAN_LINK_SESSION_IDLE_TIMEOUT_HEADER_WAITS)
-		{
-		  discard_upload ();       // no-op if no upload is in progress
-		  end_download_session (); // no-op if no download is active
-		  consecutive_header_timeouts = 0;
-		}
-	    }
-	  continue;
-	}
-      consecutive_header_timeouts = 0;
+	continue;
 
       // Busy from here until the response is sent - see the PA8/IO27
       // handshake in the design doc. Goes high again twice per frame that
@@ -1751,12 +1773,10 @@ void wlan_link_handler_runnable (void*)
       uint16_t computed_header_crc = wlan_link_crc16_ccitt ((const uint8_t*) &header, 12);
       if (computed_header_crc != header.header_crc16)
 	{
-	  // don't trust payload_length from a header that failed its own
-	  // check - reply with whatever sequence number we did receive and
-	  // go straight back to waiting for the next frame, no payload read.
-	  // send_nack() -> send_frame() -> arm_ready_and_transmit() already
-	  // raises PA8 again once its response is actually ready to send.
-	  send_nack (header.sequence_no, WLAN_NACK_HEADER_CRC);
+	  // No answer: a lost or extra chip-select phase leaves the two sides
+	  // out of step, and a NACK here takes the phase the ESP32 uses for its
+	  // next header - every payload-less request failed from then on. The
+	  // ESP32 sees a broken response and retries into a fresh header DMA.
 	  continue;
 	}
 
@@ -1766,8 +1786,8 @@ void wlan_link_handler_runnable (void*)
       if (! wlan_link_rx_length (header.payload_length, carries_trailing_crc32 ? 4u : 0u,
 				 sizeof(rx_payload_buffer), bytes_to_receive))
 	{
-	  // no response is sent on this path, so PA8 needs to be raised here explicitly
-	  HAL_GPIO_WritePin (WLAN_LINK_READY_GPIO_Port, WLAN_LINK_READY_Pin, GPIO_PIN_SET);
+	  // no response is sent on this path; arm_ready_for_header() raises PA8
+	  // once a DMA is armed again
 	  continue; // can't safely receive this - let the master's transaction time out and retry
 	}
 
@@ -1793,6 +1813,19 @@ void wlan_link_handler_runnable (void*)
 
       // every dispatch_frame() path ends by sending an ACK/NACK/DATA
       // response, which already raises PA8 again at the right moment.
+      switch (header.frame_type)
+	{
+	case WLAN_FRAME_UPLOAD_BEGIN:
+	case WLAN_FRAME_UPLOAD_CHUNK:
+	case WLAN_FRAME_DOWNLOAD_BEGIN:
+	case WLAN_FRAME_ROOT_DOWNLOAD_BEGIN:
+	case WLAN_FRAME_DOWNLOAD_CHUNK_REQUEST:
+	  last_session_frame = xTaskGetTickCount ();
+	  break;
+	default:
+	  break;
+	}
+
       dispatch_frame (header, rx_payload_buffer);
 
       // No delay here, deliberately: PA8/READY stays high continuously
