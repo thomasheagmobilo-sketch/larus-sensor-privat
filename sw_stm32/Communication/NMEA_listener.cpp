@@ -132,9 +132,12 @@ void NMEA_listener_task_runnable( void *)
 			  value = my_atof(ptr);
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_QNH;
 			  can_packet.data_h[1] = 0;
-			  can_packet.data_f[1] = value * 100.0f; // NMEA hPa -> CAN Pa
-			  if (starts_number (ptr) && (can_packet.data_f[1] >= 87000.0f) && (can_packet.data_f[1] <= 110000.0f)) // never forward unreadable, NaN or infinite values
-			    CAN_enqueue(can_packet, portMAX_DELAY);
+			  // check before multiplying: a huge value would overflow (FPU trap)
+			  if (starts_number (ptr) && (value >= 870.0f) && (value <= 1100.0f)) // never forward unreadable, NaN or infinite values
+			    {
+			      can_packet.data_f[1] = value * 100.0f; // NMEA hPa -> CAN Pa
+			      CAN_enqueue(can_packet, portMAX_DELAY);
+			    }
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,CIR,0",14) == 0)  //Circling 0 => STF mode
 			{
