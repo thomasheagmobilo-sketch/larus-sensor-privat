@@ -34,6 +34,8 @@ void sync_logger(void );
 
 COMMON register_dump_t register_dump;
 COMMON uint32_t FPU_register_dump[32];
+//! s0-s31 at the last FPU interrupt, copied to the dump only for a crash
+COMMON uint32_t FPU_register_scratch[32];
 
 /**
  * @brief  This function handles exceptions triggered by bad parameters to lib functions
@@ -97,10 +99,13 @@ void __attribute__((used)) FPU_fault_stack( volatile unsigned int * args, uint32
   (void) stacked_pc;
   uint32_t live = __get_FPSCR();
   uint32_t flags = live;
-  __IO uint32_t * stacked = 0;
+  // The saved FPSCR is in the exception frame behind r0-r3, r12, lr, pc, psr
+  // and s0-s15. Not via FPU->FPCAR: a tick interrupt arriving during this
+  // handler moves it, and the write then hit our own stack.
+  volatile unsigned int * stacked = 0;
   if( (exc_return & 0x10) == 0) // the interrupted code has an FPU context
     {
-      stacked = (__IO uint32_t *)(FPU->FPCAR + 0x40);
+      stacked = args + 8 + 16;
       flags |= *stacked;
     }
 
@@ -114,6 +119,8 @@ void __attribute__((used)) FPU_fault_stack( volatile unsigned int * args, uint32
     return;
 
   register_dump.FPU_StatusControlRegister = flags;
+  for( unsigned i = 0; i < 32; ++i)
+    FPU_register_dump[i] = FPU_register_scratch[i];
   analyze_fault_stack( args);
 }
 
@@ -121,8 +128,8 @@ void __attribute__(( naked )) FPU_IRQHandler( void)
 {
   __asm volatile
   (
-      " movw r2, #:lower16:FPU_register_dump \n"
-      " movt r2, #:upper16:FPU_register_dump \n"
+      " movw r2, #:lower16:FPU_register_scratch \n"
+      " movt r2, #:upper16:FPU_register_scratch \n"
       " vstmia r2, {s0-s31}                  \n"
       " mov r2, lr                           \n" // EXC_RETURN
   );
