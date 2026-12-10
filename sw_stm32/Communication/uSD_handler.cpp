@@ -105,7 +105,7 @@ extern RestrictedTask uSD_handler_task;
 //!<   36: new_app_len (usize)   40: new_app_dest (usize)   - 44 bytes total.
 //!< CRC32 (STM32 hardware CRC unit) covers offset 12 through the end of
 //!< the app image - see wlan_link_crc32_hw_compute().
-static bool staged_image_crc_is_valid (const uint8_t *staged)
+bool staged_image_crc_is_valid (const uint8_t *staged)
 {
   uint32_t meta_crc = staged[8] | (staged[9] << 8) | (staged[10] << 16) | (staged[11] << 24);
   uint32_t new_app = staged[32] | (staged[33] << 8) | (staged[34] << 16) | (staged[35] << 24);

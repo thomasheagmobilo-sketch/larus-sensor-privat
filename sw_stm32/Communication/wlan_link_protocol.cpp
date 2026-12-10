@@ -87,8 +87,8 @@ uint32_t wlan_link_crc32_update (uint32_t crc, const uint8_t *data, size_t len)
 // one: download_prefetch_runnable() (wlan_link_handler.cpp) needs an
 // active WLAN download session, which can't exist before the WLAN link
 // is even initialized; staged_image_crc_is_valid() (uSD_handler.cpp)
-// only ever runs at the very top of uSD_handler_runnable(), before that
-// initialization happens. If a future caller could run concurrently with
+// only runs in uSD_handler_runnable() before sd_card_mounted is set, and
+// without a mounted card there is no download session. If a future caller could run concurrently with
 // either of these, it needs real mutual exclusion (e.g. a Mutex,
 // mutex_implementation.h) around the whole reset-to-result sequence, not
 // just this function in isolation.

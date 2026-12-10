@@ -44,6 +44,8 @@
 #include <stddef.h>
 #include <string.h>
 
+bool staged_image_crc_is_valid (const uint8_t *staged); // uSD_handler.cpp
+
 // The crash report is also saved in exception handlers (see
 // secure_crash_report()). The MPU wrappers of the FreeRTOS API raise the
 // privilege by SVC, which is not allowed there (HardFault: lockup). The
@@ -978,6 +980,8 @@ bool read_software_update (void)
   // regardless.
   uSD_handler_task.set_priority (WATCHDOG_TASK_PRIORITY - 1);
 
+  bool programming_failed = false;
+
   for (;;)
     {
       unsigned words_since_yield = 0;
@@ -987,7 +991,10 @@ bool read_software_update (void)
 	  status = HAL_FLASH_Program ( TYPEPROGRAM_WORD, flash_address,
 				      (uint64_t) *data_pointer);
 	  if (status != HAL_OK)
-	    break;
+	    {
+	      programming_failed = true;
+	      break;
+	    }
 	  flash_address += sizeof(uint32_t);
 
 	  if (++words_since_yield >= 256)
@@ -1002,6 +1009,24 @@ bool read_software_update (void)
 	  HAL_FLASH_Lock ();
 	  uSD_handler_task.set_priority (LOGGER_PRIORITY);
 	  f_close (&the_file);
+
+	  // A truncated or badly packed file must not lead to a reboot: the next
+	  // boot would refuse to jump, erase the staging area, program the same
+	  // file again and reboot, for ever. Set the file aside instead.
+	  __HAL_FLASH_DATA_CACHE_DISABLE ();
+	  __HAL_FLASH_DATA_CACHE_RESET ();
+	  __HAL_FLASH_DATA_CACHE_ENABLE ();
+	  if ((! programming_failed) && (! staged_image_crc_is_valid ((const uint8_t *) 0x08060000)))
+	    {
+	      static char rejected_name[_MAX_LFN + 5];
+	      char *next = rejected_name;
+	      append_string (next, highest_sw_version_fname);
+	      append_string (next, ".bad");
+	      (void) f_unlink (rejected_name);
+	      (void) f_rename (highest_sw_version_fname, rejected_name);
+	      return false;
+	    }
+
 	  delay (100); // wait until uSD operations are finished
 	  fresult = f_mount (0, "", 0); // unmount file system
 	  delay (100); // wait until uSD operations are finished
