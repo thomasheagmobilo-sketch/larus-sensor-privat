@@ -171,6 +171,18 @@ __weak uint8_t BSP_SD_WriteBlocks(uint32_t *pData, uint32_t WriteAddr, uint32_t 
   return sd_state;
 }
 
+/* a lost answer to the status query looks like state 0: ask again, otherwise
+   the stop command is left out and the card stays busy */
+static HAL_SD_CardStateTypeDef card_state_after_error(void)
+{
+  HAL_SD_CardStateTypeDef state = 0U;
+  for (int i = 0; i < 3 && state == 0U; ++i)
+  {
+    state = HAL_SD_GetCardState(&hsd);
+  }
+  return state;
+}
+
 /* USER CODE BEGIN BeforeReadDMABlocksSection */
 /* can be used to modify previous code / undefine following code / add code */
 /* USER CODE END BeforeReadDMABlocksSection */
@@ -205,7 +217,7 @@ __weak uint8_t BSP_SD_ReadBlocks_DMA(uint32_t *pData, uint32_t ReadAddr, uint32_
     /* the card may have accepted a multiple block read and keep sending. A
        single block ends by itself: a late stop would be an illegal command,
        reported with the next one */
-    if (NumOfBlocks > 1U && HAL_SD_GetCardState(&hsd) == HAL_SD_CARD_SENDING)
+    if (NumOfBlocks > 1U && card_state_after_error() == HAL_SD_CARD_SENDING)
     {
       (void)SDMMC_CmdStopTransfer(hsd.Instance);
     }
@@ -250,7 +262,7 @@ __weak uint8_t BSP_SD_WriteBlocks_DMA(uint32_t *pData, uint32_t WriteAddr, uint3
        otherwise every following access times out */
     __HAL_SD_DISABLE_IT(&hsd, SDIO_IT_DCRCFAIL | SDIO_IT_DTIMEOUT | SDIO_IT_TXUNDERR | SDIO_IT_DATAEND);
     (void)HAL_DMA_Abort(hsd.hdmatx); /* does nothing if it was not started */
-    if (HAL_SD_GetCardState(&hsd) == HAL_SD_CARD_RECEIVING)
+    if (card_state_after_error() == HAL_SD_CARD_RECEIVING)
     {
       (void)SDMMC_CmdStopTransfer(hsd.Instance);
     }

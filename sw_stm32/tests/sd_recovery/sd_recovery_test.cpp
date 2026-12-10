@@ -43,6 +43,7 @@ static uint32_t block;                  // of the last data command
 static uint32_t tx_source, tx_bytes;    // of the last transmit DMA
 static unsigned misaligned;             // DMA memory addresses
 static bool locked;
+static unsigned lost_status;             // answers to status queries
 
 static uint32_t command (bool read, bool multiple, uint32_t address)
 {
@@ -149,6 +150,7 @@ uint32_t SDMMC_CmdStopTransfer (SDIO_TypeDef *)
 }
 uint32_t SDMMC_CmdSendStatus (SDIO_TypeDef *, uint32_t)
 {
+  if (lost_status && stops == 0 && data_commands) { --lost_status; return HAL_SD_ERROR_CMD_CRC_FAIL; }
   response = card << 9;
   return HAL_SD_ERROR_NONE;
 }
@@ -336,6 +338,14 @@ int main (int argc, char **argv)
     { // other than a read, one block does not end by itself
       answers = { REJECTED };
       failed_write_command (1, 1);
+    }
+  else if (is ("write_rejected_status_lost"))
+    {
+      answers = { REJECTED };
+      lost_status = 1;
+      CHECK (write (4) == RES_OK);
+      CHECK (lost_status == 0 && illegal_stops == 0 && all_idle ());
+      CHECK (tick < 30000);
     }
   else if (is ("write_rejected_diskio"))
     {

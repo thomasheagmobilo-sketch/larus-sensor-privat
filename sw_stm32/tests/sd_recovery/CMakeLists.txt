@@ -77,7 +77,7 @@ foreach(scenario normal
     read_timeout read_timeout_unaligned write_timeout write_timeout_unaligned
     read_data_error write_data_error
     not_started card_not_ready card_stays_busy later_sector_not_started
-    unaligned_write write_rejected_multi write_rejected_single write_rejected_diskio)
+    unaligned_write write_rejected_multi write_rejected_single write_rejected_diskio write_rejected_status_lost)
   add_test(NAME ${scenario} COMMAND sd_recovery_test ${scenario})
   set_tests_properties(${scenario} PROPERTIES TIMEOUT 10)
 endforeach()
