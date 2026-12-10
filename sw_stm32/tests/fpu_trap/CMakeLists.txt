@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(fpu_trap NONE)
+enable_testing()
+add_test(NAME fpu_trap COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/run.sh)
+set_tests_properties(fpu_trap PROPERTIES SKIP_RETURN_CODE 77)

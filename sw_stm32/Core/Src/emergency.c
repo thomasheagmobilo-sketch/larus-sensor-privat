@@ -89,11 +89,31 @@ void analyze_fault_stack(volatile unsigned int * hardfault_args)
       " b " #handler "          \n"		\
   )
 
-void __attribute__((used)) FPU_fault_stack( volatile unsigned int * args)
+//! The F4 has one interrupt for all FPU exceptions. Invalid operation, divide
+//! by zero and overflow are programming errors. Underflow and denormal input
+//! are harmless (any filter fed with a constant gets there): carry on.
+void __attribute__((used)) FPU_fault_stack( volatile unsigned int * args, uint32_t stacked_pc, uint32_t exc_return)
 {
-  register_dump.FPU_StatusControlRegister = __get_FPSCR();
-  // patch FPFSR on the stack FPU context to avoid triggering the FPU IRQ recursively
-  *(__IO uint32_t*)(FPU->FPCAR +0x40) = register_dump.FPU_StatusControlRegister & ~0x8f;
+  (void) stacked_pc;
+  uint32_t live = __get_FPSCR();
+  uint32_t flags = live;
+  __IO uint32_t * stacked = 0;
+  if( (exc_return & 0x10) == 0) // the interrupted code has an FPU context
+    {
+      stacked = (__IO uint32_t *)(FPU->FPCAR + 0x40);
+      flags |= *stacked;
+    }
+
+  // clear the flags, or the FPU IRQ comes again right after the return
+  __set_FPSCR( live & ~0x9f);
+  if( stacked)
+    *stacked &= ~0x9f;
+  NVIC_ClearPendingIRQ( FPU_IRQn);
+
+  if( (flags & 0x07) == 0 && (flags & 0x88) != 0)
+    return;
+
+  register_dump.FPU_StatusControlRegister = flags;
   analyze_fault_stack( args);
 }
 
@@ -104,6 +124,7 @@ void __attribute__(( naked )) FPU_IRQHandler( void)
       " movw r2, #:lower16:FPU_register_dump \n"
       " movt r2, #:upper16:FPU_register_dump \n"
       " vstmia r2, {s0-s31}                  \n"
+      " mov r2, lr                           \n" // EXC_RETURN
   );
   PASS_FAULT_STACK( FPU_fault_stack);
 }
