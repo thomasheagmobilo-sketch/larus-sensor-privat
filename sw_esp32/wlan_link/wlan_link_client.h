@@ -62,7 +62,7 @@ public:
   //!< present and idle, without sending it a request
   bool waitForLinkReady (uint32_t timeoutMs = WLAN_LINK_READY_TIMEOUT_MS);
 
-  bool statusRequest (wlan_link_status_payload_t &out);
+  bool statusRequest (wlan_link_status_payload_t &out, bool singleAttempt = false);
   //!< root: every file in the SD card root instead of logger/*.lrsx (debug page)
   bool listRequest (uint32_t entryIndex, wlan_link_list_response_payload_t &out, bool root = false);
 

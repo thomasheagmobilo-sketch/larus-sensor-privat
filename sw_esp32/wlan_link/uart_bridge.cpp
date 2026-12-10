@@ -66,6 +66,8 @@ static WiFiClient tcpClient[NUM_COM][MAX_NMEA_CLIENTS];
 #define NMEA_CLIENT_EVICT_MS   2000u
 #define NMEA_CLIENT_STALL_MS   5000u
 static unsigned long clientProgressMs[NUM_COM][MAX_NMEA_CLIENTS];
+static bool clientBlocked[NUM_COM][MAX_NMEA_CLIENTS]; //!< took nothing at the last send
+static bool clientCut[NUM_COM][MAX_NMEA_CLIENTS];     //!< data was lost, resume at a whole line
 
 static uint8_t uartToNetBuf[NUM_COM][BUFFER_SIZE];
 static uint16_t uartToNetLen[NUM_COM];
@@ -96,7 +98,7 @@ void setupUartBridge (void)
 {
   COM[0]->begin (UART_BAUD0, SERIAL_PARAM0, SERIAL0_RXPIN, SERIAL0_TXPIN);
   // The default 256 byte buffer overflows while loop() is busy with a web
-  // request (about 20 ms of data at 115200 baud).
+  // request (about 70 ms of data at 38400 baud).
   COM[1]->setRxBufferSize (UART_RX_BUFFER_SIZE);
   COM[2]->setRxBufferSize (UART_RX_BUFFER_SIZE);
   COM[1]->begin (UART_BAUD1, SERIAL_PARAM1, SERIAL1_RXPIN, SERIAL1_TXPIN);
@@ -197,6 +199,66 @@ static void handleBluetoothBridge (void)
     }
 }
 
+//!< a phone that left without closing its connection is noticed also on a port
+//!< that has nothing to send
+static void keepAlive (int fd)
+{
+  int on = 1, idle = 10, interval = 5, count = 3; // seconds
+  if (fd < 0)
+    return;
+  setsockopt (fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof (on));
+  setsockopt (fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof (idle));
+  setsockopt (fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof (interval));
+  setsockopt (fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof (count));
+}
+
+//!< Never blocks: WiFiClient::write() waits up to 10 x 1 s for a full send
+//!< buffer and would stall loop() for everybody. What does not fit now is lost
+//!< for this client; a client that takes nothing for a while is dropped.
+static void sendToClient (int num, int slot, const uint8_t *data, size_t length)
+{
+  int fd = tcpClient[num][slot].fd ();
+  if (fd < 0)
+    return;
+
+  int sent = 0;
+  if (clientCut[num][slot])
+    {
+      // never join the head of one sentence and the tail of another: end a
+      // broken line and continue with the next whole one
+      const uint8_t *line_end = (const uint8_t *) memchr (data, '\n', length);
+      if (line_end == nullptr)
+        return;
+      sent = ::send (fd, "\r\n", 2, MSG_DONTWAIT);
+      if (sent == 2)
+        {
+          clientCut[num][slot] = false;
+          length -= (line_end + 1) - data;
+          data = line_end + 1;
+        }
+    }
+
+  if (! clientCut[num][slot])
+    {
+      // nothing left after the line break above: that counts as progress
+      if (length != 0)
+        {
+          sent = ::send (fd, data, length, MSG_DONTWAIT);
+          // anything lost, also a whole block: the blocks do not end with a
+          // line, so what went out before may be half a sentence
+          if ((sent < 0) || ((size_t) sent < length))
+            clientCut[num][slot] = true;
+        }
+    }
+
+  clientBlocked[num][slot] = sent <= 0;
+  if (sent > 0)
+    clientProgressMs[num][slot] = millis ();
+  else if (((sent < 0) && (errno != EAGAIN) && (errno != EWOULDBLOCK))
+           || (millis () - clientProgressMs[num][slot] > NMEA_CLIENT_STALL_MS))
+    tcpClient[num][slot].stop ();
+}
+
 void handleUartBridge (void)
 {
   if (btRequested)
@@ -222,11 +284,15 @@ void handleUartBridge (void)
                   use = slot;
                   break;
                 }
-              if (millis () - clientProgressMs[num][slot] > millis () - clientProgressMs[num][use])
+              if ((clientBlocked[num][slot] && ! clientBlocked[num][use])
+                  || ((clientBlocked[num][slot] == clientBlocked[num][use])
+                      && (millis () - clientProgressMs[num][slot] > millis () - clientProgressMs[num][use])))
                 use = slot;
             }
+          // on a port without data nobody takes any: only a client that
+          // refused data counts as stale, dead ones are found by keep-alive
           if (tcpClient[num][use] && tcpClient[num][use].connected ()
-              && (millis () - clientProgressMs[num][use] < NMEA_CLIENT_EVICT_MS))
+              && (! clientBlocked[num][use] || (millis () - clientProgressMs[num][use] < NMEA_CLIENT_EVICT_MS)))
             {
               WiFiClient rejected = tcpServer[num]->accept ();
               rejected.stop ();
@@ -238,6 +304,9 @@ void handleUartBridge (void)
               tcpClient[num][use] = tcpServer[num]->accept ();
               tcpClient[num][use].setTimeout (NMEA_CLIENT_TIMEOUT_MS);
               clientProgressMs[num][use] = millis ();
+              clientBlocked[num][use] = false;
+              clientCut[num][use] = false;
+              keepAlive (tcpClient[num][use].fd ());
             }
         }
     }
@@ -273,22 +342,7 @@ void handleUartBridge (void)
 
           for (int slot = 0; slot < MAX_NMEA_CLIENTS; ++slot)
             if (tcpClient[num][slot])
-              {
-                // Never blocks: WiFiClient::write() waits up to 10 x 1 s for a
-                // full send buffer and would stall loop() for everybody.
-                // What does not fit now is lost for this client (an NMEA
-                // checksum rejects a cut sentence); a client that takes
-                // nothing for a while is dropped.
-                int fd = tcpClient[num][slot].fd ();
-                if (fd < 0)
-                  continue;
-                int sent = ::send (fd, uartToNetBuf[num], uartToNetLen[num], MSG_DONTWAIT);
-                if (sent > 0)
-                  clientProgressMs[num][slot] = millis ();
-                else if (((sent < 0) && (errno != EAGAIN) && (errno != EWOULDBLOCK))
-                         || (millis () - clientProgressMs[num][slot] > NMEA_CLIENT_STALL_MS))
-                  tcpClient[num][slot].stop ();
-              }
+              sendToClient (num, slot, uartToNetBuf[num], uartToNetLen[num]);
 
           // Deliberately NOT echoed to COM[0] (the USB/programmer serial
           // debug console) - that would mix live NMEA/telemetry traffic

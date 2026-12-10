@@ -405,6 +405,12 @@ async function refreshFiles() {
     document.getElementById('filesTruncatedBanner').style.display = 'none';
     return;
   }
+  if (lastStatus && lastStatus.status.linkOk && !lastStatus.memory.present) {
+    body.innerHTML = '<tr><td colspan="4">No SD card.</td></tr>';
+    document.getElementById('filePager').style.display = 'none';
+    document.getElementById('filesTruncatedBanner').style.display = 'none';
+    return;
+  }
   body.innerHTML = '<tr><td colspan="4">Loading...</td></tr>';
   try {
     const r = await fetch('/files');
@@ -1783,7 +1789,8 @@ static bool rejectCrossSite (void)
 {
   if (! isCrossSite ())
     return false;
-  server.send (403, "text/plain", "cross-site request refused");
+  // also hit by an unusual router name for the box
+  server.send (403, "text/plain", "cross-site request refused - open the box by its IP address or larus.local");
   return true;
 }
 
@@ -2003,7 +2010,8 @@ static void handleEsp32UpdateChunk (void)
       // disables the button, but it may be stale. Without a link to the STM32
       // the update stays possible, it may be the repair.
       wlan_link_status_payload_t status;
-      if (wlanLink.statusRequest (status) && status.airborne)
+      // one attempt: retrying a dead link would stop the bridges for 18 s
+      if (wlanLink.statusRequest (status, true) && status.airborne)
         {
           esp32UpdateFailed = true;
           esp32UpdateErrorText = "refused: airborne";

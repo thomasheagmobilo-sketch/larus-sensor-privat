@@ -547,7 +547,7 @@ bool WlanLinkClient::exchangeWithRetry (uint8_t frameType, uint32_t sequenceNo,
   return false;
 }
 
-bool WlanLinkClient::statusRequest (wlan_link_status_payload_t &out)
+bool WlanLinkClient::statusRequest (wlan_link_status_payload_t &out, bool singleAttempt)
 {
   // +4: trailing CRC32 every response now carries - see checkPayloadTrailerCrc32()'s
   // doc comment and exchangeOnce()'s verifyPayloadCrc32 param. Read into a
@@ -557,8 +557,13 @@ bool WlanLinkClient::statusRequest (wlan_link_status_payload_t &out)
   // unaligned rx buffer here can silently lose the tail of the response.
   uint8_t __attribute__((aligned(4))) respBuf[sizeof(wlan_link_status_payload_t) + 4];
   wlan_link_frame_header_t respHeader;
-  if (! exchangeWithRetry (WLAN_FRAME_STATUS_REQUEST, nextSequenceNo++, nullptr, 0, nullptr,
-                            respBuf, sizeof(respBuf), 4, respHeader, WLAN_LINK_READY_TIMEOUT_MS, true))
+  uint32_t sequenceNo = nextSequenceNo++;
+  bool answered = singleAttempt
+      ? exchangeOnce (WLAN_FRAME_STATUS_REQUEST, sequenceNo, nullptr, 0, nullptr,
+                      respBuf, sizeof(respBuf), 4, respHeader, WLAN_LINK_READY_TIMEOUT_MS, true)
+      : exchangeWithRetry (WLAN_FRAME_STATUS_REQUEST, sequenceNo, nullptr, 0, nullptr,
+                           respBuf, sizeof(respBuf), 4, respHeader, WLAN_LINK_READY_TIMEOUT_MS, true);
+  if (! answered)
     return false;
   // Also accept an older STM32 build's shorter payload, lacking the
   // trailing fields added since - those read as 0.
