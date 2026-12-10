@@ -1578,7 +1578,8 @@ static void handle_format_request (const wlan_link_frame_header_t &header, const
       // without a "logger" directory, uSD_handler_runnable() never starts
       // *.lrsx logging at all (uSD_handler.cpp:152-159) - recreate it right
       // away so a freshly formatted card doesn't silently stop logging.
-      f_mkdir ("logger");
+      if (f_mkdir ("logger") == FR_OK)
+	logger_directory_created = true; // the logger may wait for it
       logging_stopped_sd_full = false;
     }
 

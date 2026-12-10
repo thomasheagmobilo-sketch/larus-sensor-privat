@@ -59,6 +59,7 @@ COMMON bool dump_sensor_readings;
 //!< true while an SD card is mounted; read by wlan_link_handler.cpp for its
 //!< STATUS_REQUEST response.
 COMMON bool sd_card_mounted = false;
+COMMON bool logger_directory_created = false;
 
 //!< true while a .lrsx file is open + fatfs_lock() held - see
 //!< "Logging pause", documentation/wlan_link.md.
@@ -560,40 +561,33 @@ restart:
 
   FILINFO filinfo;
   fresult = f_stat("logger", &filinfo);
+  logger_directory_created = false; // WLAN cannot format before the next line
   sd_card_mounted = true; // set-up done: from here every FatFs access is under fatfs_lock()
-  // No folder, no logging. But look again: "Format" on the web page creates it,
-  // and the card may be exchanged. Nothing notifies this task while no file is
-  // open, so wait with a time limit
-  for( unsigned ticks = 0, missing = 0; (fresult != FR_OK) || ((filinfo.fattrib & AM_DIR)==0); )
-    {
-      notify_take (true, 100); // crash detection wakes us at once
-      if( crashfile)
-	write_crash_dump( user_initiated_reset);
-      if( user_initiated_reset) // the watchdog task takes the card down
-	continue;
+  // No folder, no logging: wait for "Format" on the web page, which creates it,
+  // or for another card. Do not look at the card meanwhile: without a usable file
+  // system every access initializes it again, at a priority above the watchdog.
+  // Nothing notifies this task while no file is open: wait with a time limit
+  if( (fresult != FR_OK) || ((filinfo.fattrib & AM_DIR)==0))
+    for( unsigned missing = 0; ! logger_directory_created; )
+      {
+	notify_take (true, 100); // crash detection wakes us at once
+	if( crashfile)
+	  write_crash_dump( user_initiated_reset);
+	if( user_initiated_reset) // the watchdog task takes the card down
+	  continue;
 
-      if( missing < 5) // contact bounce; once pulled it needs a new init
-	missing = BSP_PlatformIsDetected() ? 0 : missing + 1;
-      if( missing >= 5)
-	{
-	  if( is_airborne()) // restart reads update and configuration files
-	    continue;
-	  fatfs_lock ();
-	  sd_card_mounted = false;
-	  f_mount (0, "", 0);
-	  fatfs_unlock ();
-	  acquire_privileges (); // restart: runs privileged
-	  goto restart;
-	}
-
-      if( ++ticks < 10)
-	continue;
-      ticks = 0;
-      fatfs_lock ();
-      if( sd_card_mounted)
-	fresult = f_stat("logger", &filinfo);
-      fatfs_unlock ();
-    }
+	if( missing < 5) // contact bounce; once pulled it needs a new init
+	  missing = BSP_PlatformIsDetected() ? 0 : missing + 1;
+	if( (missing >= 5) && ! is_airborne()) // restart reads update and configuration files
+	  {
+	    fatfs_lock ();
+	    sd_card_mounted = false;
+	    f_mount (0, "", 0);
+	    fatfs_unlock ();
+	    acquire_privileges (); // restart: runs privileged
+	    goto restart;
+	  }
+      }
 
   char out_filename[30];
 

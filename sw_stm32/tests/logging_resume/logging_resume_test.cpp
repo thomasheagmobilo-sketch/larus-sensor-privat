@@ -124,10 +124,12 @@ FRESULT f_rename (const char *from, const char *to)
   return FR_OK;
 }
 static bool logger_folder_present = true;
+static unsigned folder_lookups;
 FRESULT f_stat (const char *path, FILINFO *info)
 {
   if (strcmp (path, "logger") == 0)
     {
+      ++folder_lookups;
       if (! logger_folder_present)
 	return FR_NO_FILE;
       info->fattrib = AM_DIR;
@@ -652,6 +654,7 @@ static bool folder_appears (bool card_swapped)
 {
   logger_folder_present = false;
   card_pulled = false;
+  folder_lookups = 0;
   unsigned created_ms = 0;
   const char *name = card_swapped ? "card_swapped" : "format_creates_folder";
   bool passed = run (name, [&] {
@@ -664,8 +667,13 @@ static bool folder_appears (bool card_swapped)
 	if (! files.empty ())
 	  fail ("logging without a logger folder");
 	logger_folder_present = true;
+	if (! card_swapped)
+	  logger_directory_created = true; // as the WLAN task's "Format" does
 	created_ms = now_ms;
       }
+    // every access to a card without a file system initializes it again
+    if (files.empty () && folder_lookups > (card_swapped && now_ms > 9000 ? 2u : 1u))
+      fail ("the waiting task keeps accessing the card");
     if (! files.empty ())
       pass ("logging " + after (files[0].opened_ms - created_ms) + " after the folder is there");
     if (now_ms > 30000)

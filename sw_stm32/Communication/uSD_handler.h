@@ -11,6 +11,7 @@ extern bool logger_is_enabled;
 extern bool magnetic_gound_calibration;
 extern bool dump_sensor_readings;
 extern bool sd_card_mounted;
+extern bool logger_directory_created; //!< set by the web page's "Format"
 extern bool logging_active;
 extern bool logging_paused_by_user;
 extern bool logging_force_start;
