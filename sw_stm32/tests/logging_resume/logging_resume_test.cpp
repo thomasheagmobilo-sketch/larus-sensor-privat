@@ -41,6 +41,7 @@
 #include "uSD_helpers.h"
 #include "EEPROM_data_file_implementation.h"
 #include "persistent_data.h"
+#include "bsp_driver_sd.h"
 #include "emergency.h"
 
 void uSD_handler_runnable (void *);
@@ -90,12 +91,17 @@ HAL_StatusTypeDef HAL_SD_Init (SD_HandleTypeDef *)
 HAL_StatusTypeDef HAL_SD_DeInit (SD_HandleTypeDef *) { return HAL_OK; }
 static bool card_pulled;
 bool BSP_PlatformIsDetected (void) { return ! card_pulled; }
-static unsigned card_reinit_calls;
+static unsigned card_reinit_calls, card_init_failures_left;
 uint8_t BSP_SD_Init (void)
 {
   ++card_reinit_calls;
   check_priority_below_watchdog ("BSP_SD_Init()");
-  return 0;
+  if (card_init_failures_left > 0) // the card is not seated yet
+    {
+      --card_init_failures_left;
+      return 1;
+    }
+  return MSD_OK;
 }
 static unsigned write_errors_left; // flush_buffer() fails this often
 bool flexible_log_file_implementation_t::flush_buffer (void)
@@ -471,8 +477,11 @@ static bool card_pulled_in_flight (void)
 	  {
 	    back_ms = now_ms;
 	    card_pulled = false;
+	    card_init_failures_left = 2; // still being pushed in
 	  }
       }
+    if (back_ms != 0 && card_init_failures_left > 0 && files.size () >= 2)
+      fail ("log file opened on a card that did not answer");
     if (back_ms != 0 && files.size () >= 2 && logging_active)
       pass ("logging again " + after (files[1].opened_ms - back_ms) + " after the card is back");
     if (back_ms != 0 && now_ms > back_ms + 10000)

@@ -6,7 +6,7 @@
 //   crash            after a crash it is fed for 2 s more, then never again
 //   card_bounce      "no card" for less than 1 s: no restart
 //   card_inserted    card absent for 1 s, then inserted: restart
-//   card_in_flight   inserted in flight: restart only after the landing
+//   card_in_flight   inserted in flight: restart only 2 s after the landing
 #include <stdio.h>
 #include <string.h>
 #include <functional>
@@ -84,7 +84,7 @@ int main (int argc, char **argv)
     {
       r = run ([] { card_present = ! (rounds >= 100 && rounds < 200);
 		    host_airborne = rounds < 500; });
-      ok = r == 500;
+      ok = r == 550; // 2 s after the landing, the calibration is saved by then
     }
   else
     return 2;

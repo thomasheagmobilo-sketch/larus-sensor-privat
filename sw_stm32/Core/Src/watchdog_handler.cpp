@@ -91,6 +91,7 @@ void watchdog_runnable (void*)
 
   unsigned rounds_without_card = 0;
   bool card_inserted = false;
+  unsigned rounds_on_ground = 0;
 
   uint8_t rythm = 0;
   unsigned rounds_since_crash = 0;
@@ -124,8 +125,10 @@ void watchdog_runnable (void*)
 	  if( rounds_without_card >= CARD_REMOVED_ROUNDS)
 	    card_inserted = true;
 	  rounds_without_card = 0;
-	  // never restart in flight, the new card is used after the landing
-	  if( card_inserted && ! is_airborne())
+	  // never restart in flight, the new card is used after the landing. Not at
+	  // once: the compass calibration of the flight is being saved then
+	  rounds_on_ground = is_airborne() ? 0 : rounds_on_ground + 1;
+	  if( card_inserted && rounds_on_ground > 50) // 2 s
 	    reset_by_watchdog( "SD card inserted");
 	}
       else if( rounds_without_card < CARD_REMOVED_ROUNDS)

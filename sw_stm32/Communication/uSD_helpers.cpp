@@ -1067,8 +1067,7 @@ bool read_software_update (void)
 	    }
 
 	  delay (100); // wait until uSD operations are finished
-	  fresult = f_mount (0, "", 0); // unmount file system
-	  delay (100); // wait until uSD operations are finished
+	  // the caller unmounts, after its reboot report
 	  // One jump attempt on the next boot - see firmware_update_retry_marker,
 	  // uSD_handler.cpp.
 	  firmware_update_retry_marker = FIRMWARE_UPDATE_JUST_STAGED;
