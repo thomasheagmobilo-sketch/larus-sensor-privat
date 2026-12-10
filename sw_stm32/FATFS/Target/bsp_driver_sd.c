@@ -239,9 +239,21 @@ __weak uint8_t BSP_SD_WriteBlocks_DMA(uint32_t *pData, uint32_t WriteAddr, uint3
   uint8_t sd_state = MSD_OK;
 
   /* Write block(s) in DMA transfer mode, no lock: see sd_command_phase_begin() */
-  if (HAL_SD_WriteBlocks_DMA(&hsd, (uint8_t *)pData, WriteAddr, NumOfBlocks) != HAL_OK)
+  HAL_StatusTypeDef result = HAL_SD_WriteBlocks_DMA(&hsd, (uint8_t *)pData, WriteAddr, NumOfBlocks);
+  if (result != HAL_OK)
   {
     sd_state = MSD_ERROR;
+  }
+  if (result == HAL_ERROR)
+  {
+    /* the card may have accepted the command and wait for data: stop it,
+       otherwise every following access times out */
+    __HAL_SD_DISABLE_IT(&hsd, SDIO_IT_DCRCFAIL | SDIO_IT_DTIMEOUT | SDIO_IT_TXUNDERR | SDIO_IT_DATAEND);
+    (void)HAL_DMA_Abort(hsd.hdmatx); /* does nothing if it was not started */
+    if (HAL_SD_GetCardState(&hsd) == HAL_SD_CARD_RECEIVING)
+    {
+      (void)SDMMC_CmdStopTransfer(hsd.Instance);
+    }
   }
 
   return sd_state;

@@ -482,9 +482,11 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
 #endif
 
   SD_discard_old_messages();
-  if(BSP_SD_WriteBlocks_DMA((uint32_t*)buff,
-                           (uint32_t) (sector),
-                           count) == MSD_OK)
+  /* one more try after a rejected command: a single disturbed answer must not
+     end the log file */
+  if (BSP_SD_WriteBlocks_DMA((uint32_t*)buff, (uint32_t)(sector), count) == MSD_OK
+      || (SD_CheckStatusWithTimeout(SD_TIMEOUT) == 0
+          && BSP_SD_WriteBlocks_DMA((uint32_t*)buff, (uint32_t)(sector), count) == MSD_OK))
   {
     started = 1;
 #if (osCMSIS < 0x20000U)
@@ -525,6 +527,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
 #endif
   }
 #if defined(ENABLE_SCRATCH_BUFFER)
+  } /* the aligned case: the slow path is its alternative, not of the DMA start */
   else {
     /* Slow path, fetch each sector a part and memcpy to destination buffer */
     int i;
@@ -601,8 +604,6 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
 
       if ((i == count) && (ret == MSD_OK ))
         res = RES_OK;
-    }
-
   }
 #endif
 
