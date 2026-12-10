@@ -45,6 +45,7 @@ extern Mutex GNSS_data_guard;
 static void NMEA_runnable (void* data)
 {
   bool success;
+  unsigned serial_failures = 0;
   suspend(); // and wait until the communicator wakes us up
   char fw_version[] = GIT_TAG_INFO;
 
@@ -143,18 +144,26 @@ re_initialize: // in case of USART hangup
 	}
       taskEXIT_CRITICAL();
 #endif
-#if ACTIVATE_BLUETOOTH_HM19
-      Bluetooth_Transmit( (uint8_t *)(NMEA_buf.string), NMEA_buf.length);
-#endif
+      // The serial ports first: Bluetooth_Transmit() blocks until the block is
+      // sent, which left too little time for the long block before the next one
+      success = true;
 #if ACTIVATE_USART_1_NMEA
-      success = USART_1_transmit_DMA( (uint8_t *)(NMEA_buf.string), NMEA_buf.length);
-      if( not success)
-	goto re_initialize;
+      success &= USART_1_transmit_DMA( (uint8_t *)(NMEA_buf.string), NMEA_buf.length);
 #endif
 #if ACTIVATE_USART_2_NMEA
-      success = USART_2_transmit_DMA( (uint8_t *)(NMEA_buf.string), NMEA_buf.length);
-      if( not success)
-	goto re_initialize;
+      success &= USART_2_transmit_DMA( (uint8_t *)(NMEA_buf.string), NMEA_buf.length);
+#endif
+      // A port still busy with a long block is no hang-up: re-initialize only
+      // if it stays busy
+      if( success)
+	serial_failures = 0;
+      else if( ++serial_failures >= 10)
+	{
+	  serial_failures = 0;
+	  goto re_initialize;
+	}
+#if ACTIVATE_BLUETOOTH_HM19
+      Bluetooth_Transmit( (uint8_t *)(NMEA_buf.string), NMEA_buf.length);
 #endif
     }
 }

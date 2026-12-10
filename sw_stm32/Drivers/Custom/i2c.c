@@ -200,11 +200,34 @@ I2C_StatusTypeDef I2C_Init(I2C_HandleTypeDef *hi2c)
 	return status;
 }
 
+/* The HAL start functions busy-wait about 15 ms while the bus is BUSY (a stuck
+ * data line). The sensor tasks run above the watchdog task, which must not be
+ * kept waiting: look first. Also drop a completion left over from an earlier
+ * transfer, it would be taken for this one. */
+static bool I2C_PrepareTransfer(I2C_HandleTypeDef *hi2c)
+{
+	for(unsigned wait = 0; ; ++wait)
+	{
+		/* the STOP of the previous transfer takes a few microseconds */
+		for(unsigned spin = 0; spin < 200; ++spin)
+			if(! __HAL_I2C_GET_FLAG(hi2c, I2C_FLAG_BUSY))
+			{
+				xQueueReset(hi2c->Instance == I2C1 ? I2C1_CPL_Message_Id : I2C2_CPL_Message_Id);
+				return true;
+			}
+		if(wait >= 2)
+			return false;
+		vTaskDelay(1);
+	}
+}
+
 I2C_StatusTypeDef I2C_Read(I2C_HandleTypeDef *hi2c, uint16_t DevAddress, uint8_t *pData, uint16_t Size)
 {
 	HAL_StatusTypeDef status = HAL_OK;
 	BaseType_t queue_status = pdFALSE;
 	I2C_StatusTypeDef flag = I2C_ERROR;
+	if(! I2C_PrepareTransfer(hi2c))
+		return I2C_ERROR;
 	status = HAL_I2C_Master_Receive_IT(hi2c, DevAddress, pData, Size);
 	if(HAL_OK != status)
 	{
@@ -232,6 +255,8 @@ I2C_StatusTypeDef I2C_ReadRegister(I2C_HandleTypeDef *hi2c, uint16_t DevAddress,
 	HAL_StatusTypeDef status = HAL_OK;
 	BaseType_t queue_status = pdFALSE;
 	I2C_StatusTypeDef flag = false;
+	if(! I2C_PrepareTransfer(hi2c))
+		return I2C_ERROR;
 	status = HAL_I2C_Mem_Read_IT(hi2c, DevAddress, MemAddress, MemAddSize, pData, Size);
 	if(HAL_OK != status)
 	{
@@ -259,6 +284,8 @@ I2C_StatusTypeDef I2C_WriteRegister(I2C_HandleTypeDef *hi2c, uint16_t DevAddress
 	HAL_StatusTypeDef status = HAL_OK;
 	BaseType_t queue_status = pdFALSE;
 	I2C_StatusTypeDef flag = false;
+	if(! I2C_PrepareTransfer(hi2c))
+		return I2C_ERROR;
 	status = HAL_I2C_Mem_Write_IT(hi2c, DevAddress, MemAddress, MemAddSize, pData, Size);
 	if(HAL_OK != status)
 	{
@@ -286,6 +313,8 @@ I2C_StatusTypeDef I2C_Write(I2C_HandleTypeDef *hi2c, uint16_t DevAddress, uint8_
 	HAL_StatusTypeDef status = HAL_OK;
 	BaseType_t queue_status = pdFALSE;
 	I2C_StatusTypeDef flag = I2C_ERROR;
+	if(! I2C_PrepareTransfer(hi2c))
+		return I2C_ERROR;
 	status = HAL_I2C_Master_Transmit_IT(hi2c, DevAddress, pData, Size);
 	if(HAL_OK != status)
 	{
