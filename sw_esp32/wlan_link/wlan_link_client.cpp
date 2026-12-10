@@ -428,7 +428,8 @@ bool WlanLinkClient::exchangeOnce (uint8_t frameType, uint32_t sequenceNo,
     }
 
   uint32_t bytesToRead = respHeaderOut.payload_length + extraTrailerBytes;
-  if (bytesToRead > respPayloadCapacity)
+  // payload_length alone first: adding the trailer can wrap around to 0
+  if ((respHeaderOut.payload_length > respPayloadCapacity) || (bytesToRead > respPayloadCapacity))
     {
       // Header CRC passed, so payload_length itself is trustworthy here -
       // drain exactly what the STM32 actually armed instead of just the

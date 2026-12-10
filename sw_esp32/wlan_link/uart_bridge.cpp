@@ -109,6 +109,8 @@ void setupUartBridge (void)
   // request (about 70 ms of data at 38400 baud).
   COM[1]->setRxBufferSize (UART_RX_BUFFER_SIZE);
   COM[2]->setRxBufferSize (UART_RX_BUFFER_SIZE);
+  COM[1]->setTxBufferSize (BUFFER_SIZE);
+  COM[2]->setTxBufferSize (BUFFER_SIZE);
   COM[1]->begin (UART_BAUD1, SERIAL_PARAM1, SERIAL1_RXPIN, SERIAL1_TXPIN);
   COM[2]->begin (UART_BAUD2, SERIAL_PARAM2, SERIAL2_RXPIN, SERIAL2_TXPIN);
 
@@ -332,7 +334,10 @@ void handleUartBridge (void)
           if (tcpClient[num][slot])
             {
               uint16_t n = 0;
-              while (tcpClient[num][slot].available () && (n < BUFFER_SIZE - 1))
+              // only what the UART takes at once: write() would block loop(),
+              // and a flooding client then lets received NMEA data overflow
+              int room = COM[num]->availableForWrite ();
+              while (tcpClient[num][slot].available () && (n < BUFFER_SIZE - 1) && (n < room))
                 netToUartBuf[n++] = tcpClient[num][slot].read ();
               COM[num]->write (netToUartBuf, n);
             }

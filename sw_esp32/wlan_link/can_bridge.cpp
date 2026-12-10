@@ -256,7 +256,9 @@ static void handleCommand (SlcanClient &client, const char *line, unsigned lengt
 //!< instead would lose it silently - slcand ignores the error reply.
 static void readCommands (SlcanClient &client)
 {
-  while ((sendQueueCount < CAN_BRIDGE_SEND_QUEUE) && client.tcp.available ())
+  // bounded: a stream without CR must not keep loop() in here
+  for (unsigned budget = 512;
+       budget && (sendQueueCount < CAN_BRIDGE_SEND_QUEUE) && client.tcp.available (); --budget)
     {
       char c = (char) client.tcp.read ();
       if (c == '\n')

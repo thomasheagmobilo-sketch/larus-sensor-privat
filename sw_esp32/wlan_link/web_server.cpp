@@ -1506,7 +1506,7 @@ static void handleFilesList (void)
       // fatDate/fatTime: raw FatFs FILINFO fdate/ftime (DOS date/time
       // encoding) - decoded and used for sorting client-side, see
       // refreshFiles().
-      json += "{\"name\":\"" + String (name) + "\",\"size\":" + String (entry.file_size) +
+      json += "{\"name\":\"" + jsonEscape (String (name)) + "\",\"size\":" + String (entry.file_size) +
               ",\"fatDate\":" + String (entry.fat_date) + ",\"fatTime\":" + String (entry.fat_time) + "}";
 
       if (json.length () >= 1024)
@@ -2085,6 +2085,12 @@ static void handleWifiConfigSave (void)
 {
   if (rejectCrossSite ())
     return;
+  // without both fields (e.g. a JSON body) the stored network would be erased
+  if (! server.hasArg ("ssid") || ! server.hasArg ("password"))
+    {
+      server.send (400, "text/plain", "missing ssid or password");
+      return;
+    }
   String ssid = server.arg ("ssid");
   String password = server.arg ("password");
   if (ssid.length () >= WIFI_CONFIG_SSID_MAX_LEN)
