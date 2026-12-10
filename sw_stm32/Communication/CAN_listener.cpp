@@ -64,6 +64,14 @@ ROM EEPROM_PARAMETER_ID parameter_list[] =
 
 COMMON Queue< parameter_setting_message> parameter_setting_queue(3);
 
+//! NaN, infinity and denormals raise an FPU exception as soon as the FPU sees
+//! them, even in a comparison: look at the bit pattern
+static inline bool usable_float( uint32_t bits)
+{
+  uint32_t exponent = (bits >> 23) & 0xff;
+  return exponent != 0xff && ( exponent != 0 || (bits & 0x7fffff) == 0);
+}
+
 //! read or write EEPROM value
 //! @return true if value read successfully
 bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
@@ -92,10 +100,15 @@ bool EEPROM_config_read_write( const CANpacket & p, float & return_value)
 	if( p.dlc != 8)
 	  return false; // no value in this frame, data_f[1] would be garbage
 
+	if( ! usable_float( p.data_w[1]))
+	  return false; // never store NaN or infinity
+
 	float value = p.data_f[1];
 
-	if( ! __builtin_isfinite( value))
-	  return false; // never store NaN or infinity
+	// Not in flight: the new angles restart altitude and attitude. Stored now
+	// and applied later, a reset in between would leave the compass behind.
+	if( ( id == SENS_TILT_ROLL || id == SENS_TILT_PITCH || id == SENS_TILT_YAW) && is_airborne())
+	  return false;
 
 	float old_value, new_value;
 	bool had_value = not read_EEPROM_value( id, old_value);
@@ -196,7 +209,7 @@ void CAN_listener_task_runnable (void*)
 	    switch (p.data_h[0])
 	      {
 	      case SYSWIDECONFIG_ITEM_ID_MC:
-		if( (p.dlc < 8) || ! __builtin_isfinite( p.data_f[1]))
+		if( (p.dlc < 8) || ! usable_float( p.data_w[1]))
 		  break; // no value in the frame, or NaN or infinity
 		message.value = CLIP( p.data_f[1], 0.0f, 5.0f);
 		message.type = MC_CREADY;
@@ -204,7 +217,7 @@ void CAN_listener_task_runnable (void*)
 		break;
 
 	      case SYSWIDECONFIG_ITEM_ID_BUGS:
-		if( (p.dlc < 8) || ! __builtin_isfinite( p.data_f[1]))
+		if( (p.dlc < 8) || ! usable_float( p.data_w[1]))
 		  break; // no value in the frame, or NaN or infinity
 		message.value = p.data_f[1];
 		message.type = BUGS;
@@ -212,7 +225,7 @@ void CAN_listener_task_runnable (void*)
 		break;
 
 	      case SYSWIDECONFIG_ITEM_ID_QNH:
-		if( (p.dlc < 8) || ! __builtin_isfinite( p.data_f[1]))
+		if( (p.dlc < 8) || ! usable_float( p.data_w[1]))
 		  break; // no value in the frame, or NaN or infinity
 		message.value = CLIP( p.data_f[1], 87000.0f, 110000.0f);
 		message.type = QNH;
@@ -228,7 +241,7 @@ void CAN_listener_task_runnable (void*)
 		break;
 
 	      case SYSWIDECONFIG_ITEM_ID_BALLAST_FRACTION:
-		if( (p.dlc < 8) || ! __builtin_isfinite( p.data_f[1]))
+		if( (p.dlc < 8) || ! usable_float( p.data_w[1]))
 		  break; // no value in the frame, or NaN or infinity
 		message.value = (float) (p.data_f[1]);
 		message.type = BALLAST;

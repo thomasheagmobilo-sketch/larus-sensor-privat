@@ -132,11 +132,12 @@ communicator_runnable (void*)
   organizer_t organizer;
   organizer.initialize_before_measurement ();
 
+  // a wrong value from the config file or CAN must not stop the sensor at every
+  // start; check before the conversion, a huge value raises an FPU exception
+  float GNSS_type = configuration (GNSS_CONFIGURATION);
   GNSS_configration_t GNSS_configuration =
-      (GNSS_configration_t) round ( configuration (GNSS_CONFIGURATION));
-  // a wrong value from the config file or CAN must not stop the sensor at every start
-  if ((GNSS_configuration < GNSS_M9N) || (GNSS_configuration > GNSS_X20D))
-    GNSS_configuration = GNSS_M9N;
+      ((GNSS_type >= (float)GNSS_M9N) && (GNSS_type <= (float)GNSS_X20D))
+	  ? (GNSS_configration_t) round (GNSS_type) : GNSS_M9N;
   organizer.set_GNSS_type (GNSS_configuration); // required for speed accuracy monitoring limit value
 
   switch (GNSS_configuration)

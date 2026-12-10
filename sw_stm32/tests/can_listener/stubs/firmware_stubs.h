@@ -65,6 +65,8 @@ TickType_t xTaskGetTickCount (void);
 
 struct flag { unsigned sets = 0; void set (void) { ++sets; } };
 extern flag sensor_orientation_changed;
+extern bool host_airborne;
+inline bool is_airborne (void) { return host_airborne; }
 extern Queue<int> communicator_command_queue;
 extern float external_magnetometer[3];
 extern const char *user_reset_reason;

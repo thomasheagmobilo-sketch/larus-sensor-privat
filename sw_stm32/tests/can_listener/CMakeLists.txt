@@ -21,6 +21,6 @@ target_include_directories(can_listener_test PRIVATE
 target_compile_options(can_listener_test PRIVATE -Wall -Wno-unused-variable)
 
 enable_testing()
-foreach(scenario full_frames short_frames not_finite tilt_angle)
+foreach(scenario full_frames short_frames not_finite tilt_angle tilt_in_flight denormal)
   add_test(NAME ${scenario} COMMAND can_listener_test ${scenario})
 endforeach()

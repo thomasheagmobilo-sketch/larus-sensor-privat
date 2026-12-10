@@ -10,6 +10,7 @@ unsigned eeprom_writes;
 flag sensor_orientation_changed;
 float stored_value;
 bool has_value;
+bool host_airborne;
 Queue<int> communicator_command_queue;
 float external_magnetometer[3];
 const char *user_reset_reason;
@@ -75,6 +76,20 @@ int main (int argc, char **argv)
     {
       add_all (8, NAN);
       add_all (8, INFINITY);
+    }
+  else if (! strcmp (scenario, "tilt_in_flight"))
+    {
+      host_airborne = true; // new angles are not even stored
+      stored_value = 0.1f;
+      has_value = true;
+      add_parameter_write (8, 0.2f);
+      frames[frame_count - 1].data_h[0] = 0x2000; // SENS_TILT_ROLL
+      add_parameter_write (8, 3.0f); // VARIO_TC is still accepted
+      expected_writes = 1;
+    }
+  else if (! strcmp (scenario, "denormal"))
+    {
+      add_all (8, 1e-40f);
     }
   else if (! strcmp (scenario, "tilt_angle"))
     {
