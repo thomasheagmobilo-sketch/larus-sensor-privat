@@ -61,7 +61,8 @@ public:
     // queue full: wait with the interrupt enabled, only it empties the queue
     if( ! ret && ( wait != 0))
       {
-	ret = TX_queue.send( packet, wait);
+	// one tick more: a wait of 1 ends at the next tick, maybe at once
+	ret = TX_queue.send( packet, wait < 0xffffffff ? wait + 1 : wait);
 	if( ! locked) // not after a bus error switched all interrupts off
 	  CAN1->IER |= CAN_IT_TX_MAILBOX_EMPTY; // it may have found the queue empty
       }
