@@ -34,10 +34,14 @@ COMMON Semaphore watchdog_activator(1,0,(char *)"WATCH_ACTIVATOR");
 
 static COMMON WWDG_HandleTypeDef WwdgHandle;
 #include "watchdog_handler.h"
+#include "communicator.h"
 extern char *crashfile; // uSD_helpers.cpp, in COMMON
 
 //! after a crash the uSD task has this long (x 40ms) to save its data and reset
 #define CRASH_RESET_ROUNDS 50
+
+//! the card counts as removed after this long (x 40ms), shorter is contact bounce
+#define CARD_REMOVED_ROUNDS 25
 
 bool SD_is_plugged_in( void)
 {
@@ -85,7 +89,8 @@ void watchdog_runnable (void*)
 
 #endif // ACTIVATE_WATCHDOG
 
-  bool sd_was_plugged = SD_is_plugged_in();
+  unsigned rounds_without_card = 0;
+  bool card_inserted = false;
 
   uint8_t rythm = 0;
   unsigned rounds_since_crash = 0;
@@ -114,9 +119,17 @@ void watchdog_runnable (void*)
 
       HAL_WWDG_Refresh (&WwdgHandle);
 
-      if( (false == sd_was_plugged) && SD_is_plugged_in())
-	reset_by_watchdog( "SD card inserted");
-      sd_was_plugged = SD_is_plugged_in();
+      if( SD_is_plugged_in())
+	{
+	  if( rounds_without_card >= CARD_REMOVED_ROUNDS)
+	    card_inserted = true;
+	  rounds_without_card = 0;
+	  // never restart in flight, the new card is used after the landing
+	  if( card_inserted && ! is_airborne())
+	    reset_by_watchdog( "SD card inserted");
+	}
+      else if( rounds_without_card < CARD_REMOVED_ROUNDS)
+	++rounds_without_card;
 #endif
     }
 }
