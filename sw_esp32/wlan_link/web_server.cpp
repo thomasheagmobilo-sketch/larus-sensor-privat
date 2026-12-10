@@ -1996,6 +1996,17 @@ static void handleEsp32UpdateChunk (void)
           return;
         }
 
+      // The restart interrupts NMEA and Bluetooth to the cockpit. The page
+      // disables the button, but it may be stale. Without a link to the STM32
+      // the update stays possible, it may be the repair.
+      wlan_link_status_payload_t status;
+      if (wlanLink.statusRequest (status) && status.airborne)
+        {
+          esp32UpdateFailed = true;
+          esp32UpdateErrorText = "refused: airborne";
+          return;
+        }
+
       // total size isn't known ahead of time (multipart Content-Length
       // isn't the file's exact size) - UPDATE_SIZE_UNKNOWN sizes against
       // the free OTA partition instead, and Update.end(true) below trims
