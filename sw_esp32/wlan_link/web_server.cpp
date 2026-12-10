@@ -408,13 +408,12 @@ async function refreshFiles() {
   body.innerHTML = '<tr><td colspan="4">Loading...</td></tr>';
   try {
     const r = await fetch('/files');
-    // See handleFilesList()'s X-Files-Truncated comment (web_server.cpp) -
-    // set whenever the fixed per-listing entry cap was hit without
-    // reaching a real end-of-list, so files beyond it are silently
-    // missing from the response body.
-    document.getElementById('filesTruncatedBanner').style.display =
-      r.headers.get('X-Files-Truncated') === 'true' ? 'block' : 'none';
-    currentFiles = sortFilesByDateDesc(await r.json());
+    // a last element {"truncated":true}: the listing hit its entry cap, see handleFilesList()
+    const list = await r.json();
+    const cut = list.length > 0 && list[list.length - 1].truncated === true;
+    if (cut) list.pop();
+    document.getElementById('filesTruncatedBanner').style.display = cut ? 'block' : 'none';
+    currentFiles = sortFilesByDateDesc(list);
     currentFilePage = 0;
     renderFilePage();
   } catch (e) {
@@ -525,7 +524,7 @@ async function downloadAllFiles() {
 
   try {
     const r = await fetch('/files', { signal });
-    const files = sortFilesByDateDesc(await r.json());
+    const files = sortFilesByDateDesc((await r.json()).filter(f => !f.truncated));
     for (let i = 0; i < files.length; ++i) {
       const f = files[i];
       const progressPrefix = 'Downloading ' + (i + 1) + '/' + files.length + ' ';
@@ -1224,8 +1223,9 @@ async function refreshFiles() {
   try {
     const r = await fetch('/files?root=1', { cache: 'no-store' });
     if (!r.ok) throw new Error(await r.text());
-    truncated.style.display = r.headers.get('X-Files-Truncated') === 'true' ? 'block' : 'none';
-    files = (await r.json()).sort((a, b) => a.name.localeCompare(b.name));
+    const list = await r.json();
+    truncated.style.display = list.some(f => f.truncated) ? 'block' : 'none';
+    files = list.filter(f => !f.truncated).sort((a, b) => a.name.localeCompare(b.name));
   } catch (e) {
     truncated.style.display = 'none';
     files = [];
@@ -1449,7 +1449,11 @@ static bool rootDirRequested (void)
 static void handleFilesList (void)
 {
   bool root = rootDirRequested ();
+  // Sent in pieces: one string for thousands of entries did not fit the heap,
+  // the list came out broken from several hundred files on.
   String json = "[";
+  json.reserve (1536);
+  bool streaming = false;
   bool first = true;
   uint32_t entryCount = 0;
   uint32_t startMs = millis ();
@@ -1458,8 +1462,8 @@ static void handleFilesList (void)
   // below), so even the full WLAN_LINK_MAX_LISTED_FILES takes low single-
   // digit seconds - not the throughput-critical path, but a directory
   // with more entries than this is still truncated silently as far as the
-  // SPI exchange itself is concerned; see the X-Files-Truncated response
-  // header below for how that's surfaced to the web UI.
+  // SPI exchange itself is concerned; see the truncation marker at the
+  // end of the body for how that is surfaced to the web UI.
   for (uint32_t index = 0; index < WLAN_LINK_MAX_LISTED_FILES; ++index)
     {
       wlan_link_list_response_payload_t entry;
@@ -1490,8 +1494,21 @@ static void handleFilesList (void)
       // refreshFiles().
       json += "{\"name\":\"" + String (name) + "\",\"size\":" + String (entry.file_size) +
               ",\"fatDate\":" + String (entry.fat_date) + ",\"fatTime\":" + String (entry.fat_time) + "}";
+
+      if (json.length () >= 1024)
+        {
+          if (! streaming)
+            {
+              server.setContentLength (CONTENT_LENGTH_UNKNOWN);
+              server.send (200, "application/json", "");
+              streaming = true;
+            }
+          server.sendContent (json);
+          json = "";
+          if (! server.client ().connected ())
+            break;
+        }
     }
-  json += "]";
 
   // LIST_REQUEST's own per-exchange log lines are deliberately suppressed
   // (isHighVolumeFrame(), wlan_link_client.cpp) - this single line is the
@@ -1504,14 +1521,18 @@ static void handleFilesList (void)
                   (unsigned long) entryCount, (unsigned long) elapsedMs,
                   truncated ? " (hit the entry cap - list may be truncated)" : "");
 
-  // Not part of the JSON body - both refreshFiles() and downloadAllFiles()
-  // already parse '/files' as a bare array (not {"files":[...],...}), and
-  // changing that shape would mean updating both call sites in lockstep.
-  // A response header instead means the existing JSON parsing is
-  // untouched; refreshFiles() reads it to show a warning banner.
+  // A last element marks a truncated list (a response header would have to be
+  // sent before the entries are counted); the pages remove it again.
   if (truncated)
-    server.sendHeader ("X-Files-Truncated", "true");
-  server.send (200, "application/json", json);
+    json += ",{\"truncated\":true}";
+  json += "]";
+  if (! streaming)
+    {
+      server.send (200, "application/json", json);
+      return;
+    }
+  server.sendContent (json);
+  server.sendContent (""); // ends the chunked response
 }
 
 //!< Recovers from a WLAN_NACK_OUT_OF_SEQUENCE on chunk 'resumeAtChunkIndex':
