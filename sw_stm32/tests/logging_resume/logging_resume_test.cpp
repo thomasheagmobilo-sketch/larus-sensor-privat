@@ -123,10 +123,13 @@ FRESULT f_rename (const char *from, const char *to)
   file_operations += std::string ("rename ") + from + " " + to + ";";
   return FR_OK;
 }
+static bool logger_folder_present = true;
 FRESULT f_stat (const char *path, FILINFO *info)
 {
   if (strcmp (path, "logger") == 0)
     {
+      if (! logger_folder_present)
+	return FR_NO_FILE;
       info->fattrib = AM_DIR;
       return FR_OK;
     }
@@ -625,6 +628,37 @@ static bool dead_card (void)
   });
 }
 
+// No "logger" folder at start (card not formatted for the sensor). "Format" on
+// the web page creates it: logging has to start without a power cycle. Same for
+// a card taken out and put back with the folder on it.
+static bool folder_appears (bool card_swapped)
+{
+  logger_folder_present = false;
+  card_pulled = false;
+  unsigned created_ms = 0;
+  const char *name = card_swapped ? "card_swapped" : "format_creates_folder";
+  bool passed = run (name, [&] {
+    if (card_swapped && now_ms >= 5000 && now_ms < 9000)
+      card_pulled = true;
+    else
+      card_pulled = false;
+    if (created_ms == 0 && now_ms >= (card_swapped ? 7000u : 5000u))
+      {
+	if (! files.empty ())
+	  fail ("logging without a logger folder");
+	logger_folder_present = true;
+	created_ms = now_ms;
+      }
+    if (! files.empty ())
+      pass ("logging " + after (files[0].opened_ms - created_ms) + " after the folder is there");
+    if (now_ms > 30000)
+      fail ("no log file although the folder exists now");
+  });
+  logger_folder_present = true;
+  card_pulled = false;
+  return passed;
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -653,6 +687,10 @@ int main (int argc, char **argv)
   if (all || strcmp (which, "dead_card") == 0)
     failures += ! dead_card ();
   existing_file.clear ();
+  if (all || strcmp (which, "format_creates_folder") == 0)
+    failures += ! folder_appears (false);
+  if (all || strcmp (which, "card_swapped") == 0)
+    failures += ! folder_appears (true);
   if (all || strcmp (which, "name_not_reused") == 0)
     failures += ! name_not_reused ();
   return failures ? 1 : 0;

@@ -561,13 +561,34 @@ restart:
   FILINFO filinfo;
   fresult = f_stat("logger", &filinfo);
   sd_card_mounted = true; // set-up done: from here every FatFs access is under fatfs_lock()
-  if( (fresult != FR_OK) || ((filinfo.fattrib & AM_DIR)==0))
-    while( 1)
+  // No folder, no logging. But look again: "Format" on the web page creates it,
+  // and the card may be exchanged
+  for( unsigned ticks = 0; (fresult != FR_OK) || ((filinfo.fattrib & AM_DIR)==0); )
+    {
+      notify_take (true); // wait for synchronization by crash detection
+      if( crashfile)
+	write_crash_dump( user_initiated_reset);
+      if( ++ticks < 100)
+	continue;
+      ticks = 0;
+
+      if( ! BSP_PlatformIsDetected())
 	{
-	notify_take (true); // wait for synchronization by crash detection
-	if( crashfile)
-	  write_crash_dump( user_initiated_reset);
+	  if( is_airborne()) // restart reads update and configuration files
+	    continue;
+	  fatfs_lock ();
+	  sd_card_mounted = false;
+	  f_mount (0, "", 0);
+	  fatfs_unlock ();
+	  acquire_privileges (); // restart: runs privileged
+	  goto restart;
 	}
+
+      fatfs_lock ();
+      if( sd_card_mounted)
+	fresult = f_stat("logger", &filinfo);
+      fatfs_unlock ();
+    }
 
   char out_filename[30];
 
