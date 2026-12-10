@@ -832,6 +832,9 @@ void sync_logger(void)
 
 extern RestrictedTask amok_running_task_killer;
 
+//!< set by an ASSERT in an interrupt, see kill_amok_running_task()
+COMMON static bool fault_in_interrupt;
+
 //!< Freezes the trace and saves the crash report where the fault is detected:
 //!< it survives the reset even if uSD_handler_task never gets to
 //!< write_crash_dump(), see secure_crash_report(). Privileged contexts only.
@@ -856,6 +859,7 @@ extern "C" void emergency_write_crashdump( char * file, int line)
   if (__get_IPSR() != 0) // interrupt/exception context - already privileged
     {
     register_dump.active_TCB = pxCurrentTCB;
+    fault_in_interrupt = true;
     stop_trace_and_secure_report ();
     uSD_handler_task.notify_give_from_ISR();
     amok_running_task_killer.resume_from_ISR();
@@ -893,7 +897,14 @@ void kill_amok_running_task( void *)
   // red warning LED on
   HAL_GPIO_WritePin ( LED_ERROR_GPIO_Port, LED_ERROR_Pin, GPIO_PIN_SET);
 
-  vTaskSuspend( (TaskHandle_t)(register_dump.active_TCB)); // probably the amok running task
+  // The interrupted task has nothing to do with an ASSERT in an interrupt,
+  // and without the idle task the kernel has nothing left to run while
+  // uSD_handler_task waits for the card.
+  bool task_to_stop = !fault_in_interrupt
+      && register_dump.active_TCB != (void *)xTaskGetIdleTaskHandle();
+
+  if( task_to_stop)
+    vTaskSuspend( (TaskHandle_t)(register_dump.active_TCB)); // probably the amok running task
 
   if( watchdog_has_been_triggered)
     watchdog_handler.suspend(); // avoid WWDG reset out of phase if already activated
@@ -901,7 +912,7 @@ void kill_amok_running_task( void *)
   // uSD_handler_task itself crashed: no crash dump and no reset would
   // follow, leaving the system running without logging (and
   // wlan_link_handler_task parked) - let the WWDG reset it instead.
-  if( register_dump.active_TCB == (void *)uSD_handler_task.get_handle())
+  if( task_to_stop && register_dump.active_TCB == (void *)uSD_handler_task.get_handle())
     watchdog_handler.suspend();
 
   uSD_handler_task.set_priority(configMAX_PRIORITIES - 1); // set it to highest priority
