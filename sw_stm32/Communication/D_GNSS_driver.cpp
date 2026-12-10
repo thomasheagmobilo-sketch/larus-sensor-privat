@@ -97,6 +97,9 @@ DMA1_Stream2_IRQHandler (void)
 
 #define DGNSS_DMA_buffer_SIZE (sizeof( uBlox_relpos_NED) + 8) // plus "u B class id size1 size2 ... cks1 cks2"
 
+#define HEADING_TIMEOUT_MS 1000 // the receiver sends every 200ms
+extern Mutex GNSS_data_guard;
+
 static uint8_t buffer[DGNSS_DMA_buffer_SIZE];
 
 void USART_4_runnable(void*)
@@ -104,8 +107,20 @@ void USART_4_runnable(void*)
   USART4_task_Id = xTaskGetCurrentTaskHandle();
   MX_USART4_UART_Init ();
   volatile HAL_StatusTypeDef result;
+  TickType_t last_heading = xTaskGetTickCount();
   while (true)
     {
+      // A silent second receiver must not leave its last heading valid: the
+      // main receiver keeps updating the position and does not touch it.
+      if( xTaskGetTickCount() - last_heading > HEADING_TIMEOUT_MS)
+	{
+	  GNSS_data_guard.lock();
+	  GNSS.clear_heading();
+	  GNSS_data_guard.release();
+	  update_system_state_clear( D_GNSS_AVAILABLE);
+	  last_heading = xTaskGetTickCount(); // once per time-out is enough
+	}
+
       result = HAL_UART_Receive_DMA (&huart4, buffer, DGNSS_DMA_buffer_SIZE);
       if( result != HAL_OK)
 	{
@@ -131,7 +146,10 @@ void USART_4_runnable(void*)
       GNSS_Result result = GNSS.update_delta_F9x( buffer);
 
       if(  result == GNSS_HAVE_FIX)
-	update_system_state_set( D_GNSS_AVAILABLE);
+	{
+	  update_system_state_set( D_GNSS_AVAILABLE);
+	  last_heading = xTaskGetTickCount();
+	}
 
       delay( 150); // uBlox sends every 200ms for 3ms
     }
