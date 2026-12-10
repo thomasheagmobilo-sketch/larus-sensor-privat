@@ -265,6 +265,13 @@ int main (int argc, char **argv)
       upload_begin (1000), take_off = true, logger_wants_at = 1500;
       send (2000, WLAN_FRAME_FORMAT_REQUEST, word (WLAN_LINK_FORMAT_CONFIRMATION_TOKEN));
     }
+  else if (s == "format_paused_stuck_airborne")
+    {
+      logging_paused_by_user = true, host_airborne = true, logger_wants_at = 1000000;
+      upload_begin (1000); // abandoned
+      send (2000, WLAN_FRAME_FORMAT_REQUEST, word (WLAN_LINK_FORMAT_CONFIRMATION_TOKEN));
+    }
+  // a delete was refused before as well (card busy), here only the reason matters
   else if (s == "delete_in_flight")
     {
       files["logger/a.lrsx"] = image ();
@@ -296,6 +303,8 @@ int main (int argc, char **argv)
 	     && responses.back ().reason == WLAN_NACK_LOGGING_ACTIVE, "upload end refused");
       check (logger_got_at < 3000, "logger gets the SD card");
     }
+  else if (s == "format_paused_stuck_airborne")
+    check (all_answered () && responses.back ().type == WLAN_FRAME_ACK, "format accepted while logging is stopped");
   else if (s == "format_in_flight" || s == "delete_in_flight")
     {
       check (all_answered () && responses.back ().type == WLAN_FRAME_NACK

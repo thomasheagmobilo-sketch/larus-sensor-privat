@@ -1476,10 +1476,12 @@ static void handle_start_logging_request (const wlan_link_frame_header_t &header
 }
 
 //!< While a transfer holds the SD lock the logger waits for it, so
-//!< logging_active stays false even after the takeoff.
+//!< logging_active stays false even after the takeoff. A logger paused by the
+//!< user does not wait (is_airborne() can also stick on the ground without GNSS).
 static bool logger_needs_the_card (void)
 {
-  return logging_active || ((upload.in_progress || download.active) && is_airborne ());
+  return logging_active
+      || ((upload.in_progress || download.active) && is_airborne () && ! logging_paused_by_user);
 }
 
 static void handle_delete_request (const wlan_link_frame_header_t &header, const uint8_t *payload, bool root)

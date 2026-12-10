@@ -36,7 +36,7 @@ foreach(scenario upload download
     empty_file_download download_begin_repeated
     abandoned_upload_with_polling abandoned_download_with_polling
     broken_header delete_logger_directory
-    format_in_flight delete_in_flight)
+    format_in_flight delete_in_flight format_paused_stuck_airborne)
   add_test(NAME ${scenario} COMMAND wlan_link_test ${scenario})
   set_tests_properties(${scenario} PROPERTIES TIMEOUT 20)
 endforeach()
