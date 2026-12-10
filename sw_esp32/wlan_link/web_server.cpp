@@ -35,11 +35,13 @@ static uint32_t uploadChunkFillLevel;
 static uint32_t uploadChunkIndex;
 static uint32_t uploadRunningCrc32;
 static bool uploadFailed;
+static bool uploadStarted; //!< a file part arrived with the present request
 static bool uploadSessionOpen; //!< an STM32-side upload session is open - see abortUploadSession()
 static wlan_link_nack_reason_t uploadFailReason;
 
 // --- ESP32 self-update state ---------------------------------------------
 static bool esp32UpdateFailed;
+static bool esp32UpdateStarted;
 static String esp32UpdateErrorText;
 
 // --- download streaming buffer -------------------------------------------
@@ -448,9 +450,12 @@ function renderFilePage() {
     const disable = (lastStatus && (!lastStatus.memory.present ||
       (lastStatus.status.loggingActive && !lastStatus.status.loggingPausedByUser))) ? 'disabled' : '';
     const modified = fatDateTimeToDate(f.fatDate, f.fatTime).toLocaleString();
-    tr.innerHTML = '<td>' + f.name + '</td><td>' + humanSize(f.size) + '</td><td>' + modified + '</td>' +
-      '<td class="file-actions"><button onclick="downloadFile(\'' + f.name + '\')">Download</button>' +
-      '<button ' + disable + ' onclick="deleteFile(\'' + f.name + '\')">Delete</button></td>';
+    tr.innerHTML = '<td></td><td>' + humanSize(f.size) + '</td><td>' + modified + '</td>' +
+      '<td class="file-actions"><button>Download</button><button ' + disable + '>Delete</button></td>';
+    tr.cells[0].textContent = f.name; // never as HTML
+    const buttons = tr.querySelectorAll('button');
+    buttons[0].onclick = () => downloadFile(f.name);
+    buttons[1].onclick = () => deleteFile(f.name);
     body.appendChild(tr);
   }
 
@@ -1562,6 +1567,11 @@ static void handleFileDownload (void)
       return;
     }
   String name = server.arg ("name");
+  if (name.length () >= WLAN_LINK_MAX_FILENAME)
+    {
+      server.send (400, "text/plain", "name too long");
+      return;
+    }
   bool root = rootDirRequested ();
 
   uint32_t fileSize = 0;
@@ -1703,14 +1713,40 @@ static void handleFileDownload (void)
     }
 }
 
+//! A browser names the page that sent a POST in the Origin header. Reject
+//! requests from foreign web pages (CSRF); tools without Origin still work.
+static bool isCrossSite (void)
+{
+  if (! server.hasHeader ("Origin"))
+    return false;
+  String origin = server.header ("Origin");
+  int host = origin.indexOf ("://");
+  return (host < 0) || (origin.substring (host + 3) != server.hostHeader ());
+}
+
+static bool rejectCrossSite (void)
+{
+  if (! isCrossSite ())
+    return false;
+  server.send (403, "text/plain", "cross-site request refused");
+  return true;
+}
+
 static void handleFileDelete (void)
 {
+  if (rejectCrossSite ())
+    return;
   if (! server.hasArg ("name"))
     {
       server.send (400, "text/plain", "missing name");
       return;
     }
   String name = server.arg ("name");
+  if (name.length () >= WLAN_LINK_MAX_FILENAME)
+    {
+      server.send (400, "text/plain", "name too long");
+      return;
+    }
 
   wlan_link_nack_reason_t nackReason = WLAN_NACK_INTERNAL_ERROR;
   if (wlanLink.deleteFile (name.c_str (), nackReason, rootDirRequested ()))
@@ -1721,6 +1757,8 @@ static void handleFileDelete (void)
 
 static void handleFormat (void)
 {
+  if (rejectCrossSite ())
+    return;
   if ((! server.hasArg ("confirm")) || (server.arg ("confirm") != "YES_FORMAT"))
     {
       server.send (400, "text/plain", "not confirmed");
@@ -1738,6 +1776,8 @@ static void handleFormat (void)
 
 static void handleStopLogging (void)
 {
+  if (rejectCrossSite ())
+    return;
   if (wlanLink.stopLogging ())
     server.send (200, "text/plain", "stopped");
   else
@@ -1746,6 +1786,8 @@ static void handleStopLogging (void)
 
 static void handleStartLogging (void)
 {
+  if (rejectCrossSite ())
+    return;
   if (wlanLink.startLogging ())
     server.send (200, "text/plain", "started");
   else
@@ -1773,6 +1815,14 @@ static void handleFirmwareUploadChunk (void)
       uploadChunkIndex = 0;
       uploadRunningCrc32 = wlan_link_crc32_init ();
       uploadFailed = false;
+      uploadStarted = true;
+      uploadFailReason = WLAN_NACK_INTERNAL_ERROR; // not the one of an earlier attempt
+      if (isCrossSite ())
+        {
+          uploadFailed = true;
+          uploadSessionOpen = false;
+          return;
+        }
 
       // total_length is informational only on the STM32 side (see
       // handle_upload_begin()'s comment there) - Content-Length of a
@@ -1838,6 +1888,13 @@ static void handleFirmwareUploadChunk (void)
             }
         }
 
+      if (upload.totalSize == 0)
+        {
+          uploadFailed = true; // never install an empty file
+          abortUploadSession ();
+          return;
+        }
+
       uploadSessionOpen = false; // UPLOAD_END closes it either way (installs or discards)
       if (! wlanLink.uploadEnd (uploadRunningCrc32, uploadFailReason))
         {
@@ -1856,6 +1913,15 @@ static void handleFirmwareUploadChunk (void)
 
 static void handleFirmwareUploadComplete (void)
 {
+  bool started = uploadStarted;
+  uploadStarted = false; // also when the request is refused below
+  if (rejectCrossSite ())
+    return;
+  if (! started)
+    {
+      server.send (400, "text/plain", "no file");
+      return;
+    }
   if (uploadFailed)
     server.send (502, "text/plain", nackReasonText (uploadFailReason));
   else
@@ -1870,6 +1936,12 @@ static void handleEsp32UpdateChunk (void)
     {
       esp32UpdateFailed = false;
       esp32UpdateErrorText = "";
+      esp32UpdateStarted = true;
+      if (isCrossSite ())
+        {
+          esp32UpdateFailed = true;
+          return;
+        }
 
       // total size isn't known ahead of time (multipart Content-Length
       // isn't the file's exact size) - UPDATE_SIZE_UNKNOWN sizes against
@@ -1911,6 +1983,15 @@ static void handleEsp32UpdateChunk (void)
 
 static void handleEsp32UpdateComplete (void)
 {
+  bool started = esp32UpdateStarted;
+  esp32UpdateStarted = false; // also when the request is refused below
+  if (rejectCrossSite ())
+    return;
+  if (! started)
+    {
+      server.send (400, "text/plain", "no file"); // do not report an old result
+      return;
+    }
   if (esp32UpdateFailed)
     {
       server.send (502, "text/plain", esp32UpdateErrorText);
@@ -1927,11 +2008,18 @@ static void handleEsp32UpdateComplete (void)
 //!< the client network and returns to pure access point mode.
 static void handleWifiConfigSave (void)
 {
+  if (rejectCrossSite ())
+    return;
   String ssid = server.arg ("ssid");
   String password = server.arg ("password");
   if (ssid.length () >= WIFI_CONFIG_SSID_MAX_LEN)
     {
       server.send (400, "text/plain", "SSID too long");
+      return;
+    }
+  if ((ssid.length () > 0) && (password.length () > 0) && (password.length () < 8))
+    {
+      server.send (400, "text/plain", "WiFi password needs at least 8 characters");
       return;
     }
   if (password.length () >= WIFI_CONFIG_PASSWORD_MAX_LEN)
@@ -1949,6 +2037,8 @@ static void handleWifiConfigSave (void)
 //!< POST /wifi/always_on: enabled=1/0. Applied immediately, no restart.
 static void handleWifiAlwaysOnSave (void)
 {
+  if (rejectCrossSite ())
+    return;
   String arg = server.arg ("enabled");
   if (arg != "0" && arg != "1")
     {
@@ -1965,6 +2055,8 @@ static void handleWifiAlwaysOnSave (void)
 
 void setupWebServer (void)
 {
+  static const char *collected[] = { "Origin" };
+  server.collectHeaders (collected, 1);
   // WiFi (access point and/or station) is already up by this point - see
   // setupWifi(), called first from setup().
 
