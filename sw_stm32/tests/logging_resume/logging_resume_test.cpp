@@ -18,6 +18,12 @@
 //                       and logging runs at LOGGER_PRIORITY again (#323).
 //   new_file_after_overrun  the SD card fell behind the log data: the file
 //                       is closed and logging continues in a new file.
+//   write_error_recovers  one write error: the card is initialised again
+//                       and logging continues in a new file.
+//   write_error_gives_up  every write fails: the handler stops after
+//                       LOG_FAILURE_LIMIT files instead of trying for ever.
+//   name_not_reused     a file of that name exists (stalled GNSS clock):
+//                       it gets a number instead of being overwritten.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,6 +87,22 @@ HAL_StatusTypeDef HAL_SD_Init (SD_HandleTypeDef *)
 }
 HAL_StatusTypeDef HAL_SD_DeInit (SD_HandleTypeDef *) { return HAL_OK; }
 bool BSP_PlatformIsDetected (void) { return true; }
+static unsigned card_reinit_calls;
+uint8_t BSP_SD_Init (void)
+{
+  ++card_reinit_calls;
+  check_priority_below_watchdog ("BSP_SD_Init()");
+  return 0;
+}
+static unsigned write_errors_left; // flush_buffer() fails this often
+bool flexible_log_file_implementation_t::flush_buffer (void)
+{
+  if (write_errors_left == 0)
+    return true;
+  --write_errors_left;
+  return false;
+}
+static std::string existing_file; // f_stat() finds this one
 
 FRESULT f_mount (FATFS *, const char *, uint8_t) { return FR_OK; }
 FRESULT f_open (FIL *, const char *, uint8_t) { return FR_NO_FILE; } // no "sensor.readings"
@@ -93,6 +115,8 @@ FRESULT f_stat (const char *path, FILINFO *info)
       info->fattrib = AM_DIR;
       return FR_OK;
     }
+  if (existing_file == path)
+    return FR_OK;
   return FR_NO_FILE; // no "eeprom" entry: the handler writes its EEPROM dump
 }
 FRESULT f_opendir (DIR *, const char *) // the mount on the first access
@@ -201,6 +225,7 @@ static bool run (const char *name, std::function<void (void)> step)
   sd_card_full = false;
   sd_init_failures_left = sd_init_calls = mount_calls = 0;
   log_overrun = false;
+  write_errors_left = card_reinit_calls = 0;
   priority_error.clear ();
   logging_active = logging_paused_by_user = logging_force_start = false;
   logging_stopped_sd_full = false;
@@ -384,6 +409,68 @@ static bool new_file_after_overrun (void)
   });
 }
 
+static bool write_error_recovers (void)
+{
+  unsigned error_ms = 0;
+  return run ("write_error_recovers", [&] {
+    if (! priority_error.empty ())
+      fail (priority_error + ", not below WATCHDOG_TASK_PRIORITY");
+    if (files.empty ())
+      return;
+    if (error_ms == 0 && now_ms >= files[0].opened_ms + 3000)
+      {
+	write_errors_left = 1;
+	error_ms = now_ms;
+      }
+    if (error_ms == 0)
+      return;
+    if (files.size () >= 2 && logging_active)
+      {
+	if (card_reinit_calls != 1)
+	  fail ("card not initialised again");
+	pass ("new file " + after (files[1].opened_ms - error_ms) + " after the write error");
+      }
+    if (now_ms > error_ms + 8000)
+      fail ("no new file within 8 s after a write error");
+  });
+}
+
+static bool write_error_gives_up (void)
+{
+  bool first = true;
+  return run ("write_error_gives_up", [&] {
+    if (first)
+      {
+	first = false;
+	write_errors_left = 1000000;
+      }
+    if (files.size () > 5)
+      fail ("more than 5 files for a card that never accepts data");
+    if (now_ms >= 60000)
+      {
+	if (files.size () != 5 || logging_active)
+	  fail (std::to_string (files.size ()) + " files, expected 5 and logging stopped");
+	pass ("stopped after 5 files");
+      }
+  });
+}
+
+static bool name_not_reused (void)
+{
+  existing_file = "logger/file02.lrsx"; // file01 is the EEPROM dump
+  return run ("name_not_reused", [&] {
+    if (files.empty ())
+      {
+	if (now_ms > 5000)
+	  fail ("no log file opened within 5 s after boot");
+	return;
+      }
+    if (files[0].name != "logger/file02_01.lrsx")
+      fail ("opened " + files[0].name);
+    pass ("opened " + files[0].name);
+  });
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -399,5 +486,12 @@ int main (int argc, char **argv)
     failures += ! sd_init_below_watchdog ();
   if (all || strcmp (which, "new_file_after_overrun") == 0)
     failures += ! new_file_after_overrun ();
+  if (all || strcmp (which, "write_error_recovers") == 0)
+    failures += ! write_error_recovers ();
+  if (all || strcmp (which, "write_error_gives_up") == 0)
+    failures += ! write_error_gives_up ();
+  existing_file.clear ();
+  if (all || strcmp (which, "name_not_reused") == 0)
+    failures += ! name_not_reused ();
   return failures ? 1 : 0;
 }

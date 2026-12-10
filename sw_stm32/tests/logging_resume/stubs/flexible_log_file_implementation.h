@@ -5,7 +5,7 @@ class flexible_log_file_implementation_t
 public:
   bool open (const char *file_name);
   void close (void);
-  bool flush_buffer (void) { return true; }
+  bool flush_buffer (void);
   bool sync_file (void) { return true; }
   void block_input (void) {}
   bool overrun_detected (void);

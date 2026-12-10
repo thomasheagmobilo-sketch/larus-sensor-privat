@@ -37,6 +37,7 @@
 #include "uSD_handler.h"
 #include "fatfs_access.h"
 #include "watchdog_handler.h"
+#include "bsp_driver_sd.h"
 
 #define LOG_FAILURE_LIMIT 5
 #include "magnetic_induction_report.h"
@@ -93,6 +94,28 @@ extern DMA_HandleTypeDef hdma_sdio_tx;
 extern uint64_t FAT_time; //!< DOS FAT time for file usage
 
 extern RestrictedTask uSD_handler_task;
+
+//!< After a write error the card may have been without power for a moment
+//!< (contact bounce). FatFs initializes the card only once, so do it here,
+//!< before the logger tries again. Call from the uSD task without the lock.
+static void reinitialize_card (void)
+{
+  if (! BSP_PlatformIsDetected ())
+    return;
+
+  fatfs_lock ();
+  sd_card_mounted = false;
+  f_mount (0, "", 0); // also frees the lock slots of files that failed to close
+  acquire_privileges (); // the HAL init touches the NVIC
+  uSD_handler_task.set_priority (WATCHDOG_TASK_PRIORITY - 1); // see #323 below
+  HAL_SD_DeInit (&hsd);
+  (void) BSP_SD_Init (); // a failure shows up at the next file access
+  uSD_handler_task.set_priority (LOGGER_PRIORITY);
+  drop_privileges ();
+  (void) f_mount (&fatfs, "", 0);
+  sd_card_mounted = true;
+  fatfs_unlock ();
+}
 
 //!< Mirrors the copy routine's own pre-jump check (magic/CRC layout shared
 //!< with pack.py), so a staged image with a valid magic/version but a
@@ -331,7 +354,8 @@ restart:
   while(true) // wait until uSD plugged in and restart the uSD handler afterwards
 	{
 	  delay(1000);
-	  if( BSP_PlatformIsDetected())
+	  // restart reads update and configuration files: not in flight
+	  if( BSP_PlatformIsDetected() && ! is_airborne())
 	    goto restart;
 	}
     }
@@ -377,9 +401,9 @@ restart:
 	}
       while(true) // wait until uSD plugged in and restart the uSD handler afterwards
 	{
-	  if( BSP_PlatformIsDetected())
-	    goto restart;
 	  delay(1000);
+	  if( BSP_PlatformIsDetected() && ! is_airborne())
+	    goto restart;
 	}
     }
 
@@ -557,6 +581,7 @@ restart:
 	  if( ++log_failures < LOG_FAILURE_LIMIT)
 	    {
 	      delay( 2000);
+	      reinitialize_card();
 	      continue;
 	    }
 	  while( true)
@@ -604,6 +629,7 @@ restart:
 	      if( ++log_failures < LOG_FAILURE_LIMIT)
 		{
 		  delay( 2000);
+		  reinitialize_card();
 		  break;
 		}
 	      while( true)
