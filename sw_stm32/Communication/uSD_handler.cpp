@@ -45,6 +45,7 @@
 #include "system_state.h"
 #include "reminder_flag.h"
 #include "uSD_helpers.h"
+#include "sensor_orientation_setup.h"
 #include "wlan_link_protocol.h" // wlan_link_crc32_hw_compute() - see jump_to_pending_flash_update_if_any()
 
 COMMON reminder_flag perform_after_landing_actions;
@@ -439,7 +440,17 @@ restart:
       }
 
   // read configuration file if it is present on the SD card
+  float old_angles[3], new_angles[3];
+  bool have_angles = permanent_data_file.retrieve_data( SENS_TILT_ROLL, 1, old_angles)
+      && permanent_data_file.retrieve_data( SENS_TILT_PITCH, 1, old_angles + 1)
+      && permanent_data_file.retrieve_data( SENS_TILT_YAW, 1, old_angles + 2);
   bool init_file_read = read_init_file( "larus_sensor_config.ini");
+  // new mounting angles: the stored compass matrix has to turn with them
+  if( have_angles
+      && permanent_data_file.retrieve_data( SENS_TILT_ROLL, 1, new_angles)
+      && permanent_data_file.retrieve_data( SENS_TILT_PITCH, 1, new_angles + 1)
+      && permanent_data_file.retrieve_data( SENS_TILT_YAW, 1, new_angles + 2))
+    rotate_stored_compass_calibration( old_angles, new_angles);
 
   // if it has been used: rename it to prevent overwriting something in the future
   if( init_file_read)
