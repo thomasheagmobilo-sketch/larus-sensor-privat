@@ -1538,7 +1538,7 @@ static void handleFilesList (void)
             }
           uint32_t sendStartMs = millis ();
           server.sendContent (json);
-          if (millis () - sendStartMs >= 9000) // the client does not take the data any more
+          if (millis () - sendStartMs >= 10000) // write() gave up: the client does not take the data
             server.client ().stop ();
           json = "";
           if (! server.client ().connected ())
