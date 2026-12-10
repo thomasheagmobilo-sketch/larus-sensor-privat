@@ -185,6 +185,10 @@ SECTIONS
 
   } >RAM AT> FLASH
 
+  /* The update file (4 KB header, copy routine, application) has to fit into
+     the 384 KB staging area, the EEPROM lies behind it. */
+  ASSERT(LOADADDR(.data) + SIZEOF(.data) - ORIGIN(FLASH) <= 384K - 5K, "image too big for the update staging area")
+
   /* Uninitialized data section into "RAM" Ram type memory */
   . = ALIGN(4);
   .bss :

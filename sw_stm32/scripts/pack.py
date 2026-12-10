@@ -167,6 +167,8 @@ class Binary():
         print(f"  CRC inserted         0x{crc_data:08X}")
 
         print(f"\nTotal size of binary: {round(len(binary) / 1024)}k")
+        if len(binary) > 0x60000:
+            raise SystemExit("ERROR: image does not fit into the update staging area (384k)")
         os.makedirs(BUILD_DIR, exist_ok=True)
         out_path = os.path.join(BUILD_DIR, self.name)
         print(f"Writing binary to file '{out_path}'")

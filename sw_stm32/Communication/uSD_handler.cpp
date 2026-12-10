@@ -197,7 +197,10 @@ static void jump_to_pending_flash_update_if_any (void)
 
 #if DISALLOW_DOWNGRADE
   if (staged_sw_version <= GIT_TAG_DEC)
-    return; // already running this version or newer - nothing to do
+    {
+      firmware_update_retry_marker = 0; // that update has arrived
+      return; // already running this version or newer - nothing to do
+    }
 #endif
 
   if (! staged_image_crc_is_valid (staged))

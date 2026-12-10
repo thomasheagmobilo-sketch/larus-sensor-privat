@@ -512,13 +512,16 @@ void make_firmware_digest( void)
   SHA256 sha;
   sha.update( SHA_INITIALIZATION, sizeof( SHA_INITIALIZATION));
 
-  extern uint8_t * __fini_array_end;
+  // linker symbols: their ADDRESSES are the values. The image ends behind
+  // the load copy of the initialized data.
+  extern uint8_t _sidata[], _sdata[], _edata[];
+  uint8_t * const image_end = _sidata + (_edata - _sdata);
   unsigned block_size = 1024;
-  for( uint8_t * block_start = (uint8_t *)0x08000000;  block_start < __fini_array_end; block_start += block_size)
+  for( uint8_t * block_start = (uint8_t *)0x08000000;  block_start < image_end; block_start += block_size)
     {
       uint8_t * block_end = block_start + block_size;
-      if( block_end > __fini_array_end)
-	block_end = __fini_array_end;
+      if( block_end > image_end)
+	block_end = image_end;
       sha.update( block_start, block_end - block_start);
       delay(1); // beware of our watchdog !
     }
@@ -801,6 +804,20 @@ static void delete_installed_firmware_images (FIL &the_file, FILINFO &fno, DIR &
   fatfs_unlock ();
 }
 
+
+#define FLASH_STAGING_SIZE 0x60000 // flash sectors 7 .. 9
+
+//!< keep an unusable image out of the scan, but on the card
+static void set_image_aside (const char *file_name)
+{
+  static char rejected_name[_MAX_LFN + 5];
+  char *next = rejected_name;
+  append_string (next, file_name);
+  append_string (next, ".bad");
+  (void) f_unlink (rejected_name);
+  (void) f_rename (file_name, rejected_name);
+}
+
 //!< find software image file and load it if applicable
 bool read_software_update (void)
 {
@@ -888,6 +905,15 @@ bool read_software_update (void)
   if (fresult != FR_OK)
     return false;
 
+  // Behind the staging area lies the EEPROM: a file that does not fit must
+  // not be programmed (nor compared, beyond 1 MB there is no flash).
+  if (f_size (&the_file) > FLASH_STAGING_SIZE)
+    {
+      f_close (&the_file);
+      set_image_aside (highest_sw_version_fname);
+      return false;
+    }
+
   // read first block
   fresult = f_read (&the_file, mem_buffer, MEM_BUFSIZE, &bytes_read);
   if ((fresult != FR_OK) || (bytes_read < MEM_BUFSIZE))
@@ -932,6 +958,14 @@ bool read_software_update (void)
   // Close the_file on every return path - _FS_LOCK (ffconf.h) else keeps
   // its slot open, rejecting a later same-named WLAN upload.
   if (image_is_equal)
+    {
+      f_close (&the_file);
+      return false;
+    }
+
+  // The copy routine was already called with a staged image since power-on
+  // and this firmware still runs: do not stage and reset again and again.
+  if (firmware_update_retry_marker == FIRMWARE_UPDATE_ALREADY_TRIED)
     {
       f_close (&the_file);
       return false;
@@ -1004,6 +1038,13 @@ bool read_software_update (void)
 	    }
 	}
 
+      // A flash error: no reset, or the next boot would try again, for ever
+      if (programming_failed)
+	{
+	  f_close (&the_file);
+	  break;
+	}
+
       if (last_block_read)
 	{
 	  HAL_FLASH_Lock ();
@@ -1016,14 +1057,9 @@ bool read_software_update (void)
 	  __HAL_FLASH_DATA_CACHE_DISABLE ();
 	  __HAL_FLASH_DATA_CACHE_RESET ();
 	  __HAL_FLASH_DATA_CACHE_ENABLE ();
-	  if ((! programming_failed) && (! staged_image_crc_is_valid ((const uint8_t *) 0x08060000)))
+	  if (! staged_image_crc_is_valid ((const uint8_t *) 0x08060000))
 	    {
-	      static char rejected_name[_MAX_LFN + 5];
-	      char *next = rejected_name;
-	      append_string (next, highest_sw_version_fname);
-	      append_string (next, ".bad");
-	      (void) f_unlink (rejected_name);
-	      (void) f_rename (highest_sw_version_fname, rejected_name);
+	      set_image_aside (highest_sw_version_fname);
 	      return false;
 	    }
 
