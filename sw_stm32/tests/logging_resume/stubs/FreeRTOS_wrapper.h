@@ -21,6 +21,7 @@ inline void suspend (void) {}
 inline void acquire_privileges (void) {}
 inline void drop_privileges (void) {}
 inline void vTaskSuspend (TaskHandle_t) {}
+inline TaskHandle_t xTaskGetIdleTaskHandle (void) { return 0; }
 class Semaphore { public: void signal (void) { ++signals; } unsigned signals = 0; };
 typedef uint32_t TickType_t;
 TickType_t xTaskGetTickCount (void); // simulated milliseconds
