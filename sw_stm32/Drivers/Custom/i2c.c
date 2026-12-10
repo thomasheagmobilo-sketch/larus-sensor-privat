@@ -221,6 +221,14 @@ static bool I2C_PrepareTransfer(I2C_HandleTypeDef *hi2c)
 	}
 }
 
+/* A transfer without completion is still armed: a late byte would be written
+ * into the caller's buffer, mostly a local one of a function that has returned.
+ * Silence its interrupts; the next I2C_Init() sets the peripheral up again. */
+static void I2C_Disarm(I2C_HandleTypeDef *hi2c)
+{
+	__HAL_I2C_DISABLE_IT(hi2c, I2C_IT_EVT | I2C_IT_BUF | I2C_IT_ERR);
+}
+
 I2C_StatusTypeDef I2C_Read(I2C_HandleTypeDef *hi2c, uint16_t DevAddress, uint8_t *pData, uint16_t Size)
 {
 	HAL_StatusTypeDef status = HAL_OK;
@@ -242,6 +250,8 @@ I2C_StatusTypeDef I2C_Read(I2C_HandleTypeDef *hi2c, uint16_t DevAddress, uint8_t
 		queue_status = xQueueReceive(I2C2_CPL_Message_Id, &flag, I2C_DEFAULT_TIMEOUT_MS);
 	}
 
+	if(pdTRUE != queue_status)
+		I2C_Disarm(hi2c);
 	if((I2C_OK != flag) | (pdTRUE != queue_status))
 	{
 		return I2C_ERROR;  // Return false in case queue timeout or false flag value.
@@ -271,6 +281,8 @@ I2C_StatusTypeDef I2C_ReadRegister(I2C_HandleTypeDef *hi2c, uint16_t DevAddress,
 		queue_status = xQueueReceive(I2C2_CPL_Message_Id, &flag, I2C_DEFAULT_TIMEOUT_MS);
 	}
 
+	if(pdTRUE != queue_status)
+		I2C_Disarm(hi2c);
 	if((I2C_OK != flag) | (pdTRUE != queue_status))
 	{
 		return I2C_ERROR;  // Return false in case queue timeout or false flag value.
@@ -300,6 +312,8 @@ I2C_StatusTypeDef I2C_WriteRegister(I2C_HandleTypeDef *hi2c, uint16_t DevAddress
 		queue_status = xQueueReceive(I2C2_CPL_Message_Id, &flag, I2C_DEFAULT_TIMEOUT_MS);
 	}
 
+	if(pdTRUE != queue_status)
+		I2C_Disarm(hi2c);
 	if((I2C_OK != flag) | (pdTRUE != queue_status))
 	{
 		return I2C_ERROR;  // Return false in case queue timeout or false flag value.
@@ -329,6 +343,8 @@ I2C_StatusTypeDef I2C_Write(I2C_HandleTypeDef *hi2c, uint16_t DevAddress, uint8_
 		queue_status = xQueueReceive(I2C2_CPL_Message_Id, &flag, I2C_DEFAULT_TIMEOUT_MS);
 	}
 
+	if(pdTRUE != queue_status)
+		I2C_Disarm(hi2c);
 	if((I2C_OK != flag) | (pdTRUE != queue_status))
 	{
 		return I2C_ERROR;  // Return false in case queue timeout or false flag value.

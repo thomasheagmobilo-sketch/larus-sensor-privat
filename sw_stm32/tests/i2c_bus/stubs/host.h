@@ -25,6 +25,7 @@ BaseType_t xQueueReceive (QueueHandle_t, void *, uint32_t);
 BaseType_t xQueueReset (QueueHandle_t);
 void vTaskDelay (uint32_t);
 int host_bus_busy (void);
+void host_disable_it (void);
 int host_SDA_level (void);
 HAL_StatusTypeDef host_start (I2C_HandleTypeDef *);
 void Error_Handler (void);
@@ -36,6 +37,10 @@ void host_assert (void);
 #define I2C1 1
 #define I2C2 2
 #define I2C_FLAG_BUSY 0
+#define I2C_IT_EVT 1
+#define I2C_IT_BUF 2
+#define I2C_IT_ERR 4
+#define __HAL_I2C_DISABLE_IT(h, it) host_disable_it ()
 #define __HAL_I2C_GET_FLAG(h, flag) host_bus_busy ()
 enum { GPIOB = 1, GPIO_PIN_7, GPIO_PIN_8, GPIO_PIN_10, GPIO_PIN_11, GPIO_MODE_INPUT, GPIO_MODE_OUTPUT_OD,
   GPIO_PULLUP, GPIO_SPEED_FREQ_VERY_HIGH, GPIO_AF4_I2C1, GPIO_AF4_I2C2, I2C_DUTYCYCLE_2, I2C_ADDRESSINGMODE_7BIT,

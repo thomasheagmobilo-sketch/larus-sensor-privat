@@ -32,7 +32,7 @@ BaseType_t xQueueReceive (QueueHandle_t q, void *item, uint32_t)
   return pdTRUE;
 }
 BaseType_t xQueueReset (QueueHandle_t q) { q->items.clear (); return pdTRUE; }
-static unsigned delays, asserts, busy_wait_ms;
+static unsigned delays, asserts, busy_wait_ms, disarmed;
 static bool stuck, answer;
 struct looping {};
 void vTaskDelay (uint32_t) { if (++delays > 1000) throw looping (); }
@@ -45,6 +45,7 @@ HAL_StatusTypeDef host_start (I2C_HandleTypeDef *h)
   return HAL_OK;
 }
 void Error_Handler (void) {}
+void host_disable_it (void) { ++disarmed; }
 void host_assert (void) { ++asserts; }
 }
 
@@ -73,6 +74,15 @@ int main (int argc, char **argv)
           ok = I2C_Read (&hi2c1, 1, data, 2) == I2C_ERROR && I2C_Write (&hi2c1, 1, data, 1) == I2C_ERROR
               && I2C_ReadRegister (&hi2c1, 1, 0, 1, data, 2) == I2C_ERROR
               && I2C_WriteRegister (&hi2c1, 1, 0, 1, data, 2) == I2C_ERROR && busy_wait_ms == 0;
+        }
+      else if (! strcmp (which, "late_completion"))
+        { // no answer in time: all four calls silence the transfer, an answered one does not
+          answer = true;
+          ok = I2C_Read (&hi2c1, 1, data, 2) == I2C_OK && disarmed == 0;
+          answer = false;
+          ok = ok && I2C_Read (&hi2c1, 1, data, 2) == I2C_ERROR && I2C_Write (&hi2c1, 1, data, 1) == I2C_ERROR
+              && I2C_ReadRegister (&hi2c1, 1, 0, 1, data, 2) == I2C_ERROR
+              && I2C_WriteRegister (&hi2c1, 1, 0, 1, data, 2) == I2C_ERROR && disarmed == 4;
         }
       else if (! strcmp (which, "stale_completion"))
         {

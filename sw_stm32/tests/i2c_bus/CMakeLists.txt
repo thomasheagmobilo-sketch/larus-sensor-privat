@@ -26,7 +26,7 @@ target_include_directories(i2c_bus_test PRIVATE
 target_compile_options(i2c_bus_test PRIVATE -Wall -Wno-unused -Wno-maybe-uninitialized)
 
 enable_testing()
-foreach(scenario normal stuck_line_init stuck_line_read stale_completion second_event)
+foreach(scenario normal stuck_line_init stuck_line_read late_completion stale_completion second_event)
   add_test(NAME ${scenario} COMMAND i2c_bus_test ${scenario})
   set_tests_properties(${scenario} PROPERTIES TIMEOUT 10)
 endforeach()
