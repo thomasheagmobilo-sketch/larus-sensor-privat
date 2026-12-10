@@ -409,6 +409,7 @@ restart:
   if( ! BSP_PlatformIsDetected())
     {
       setup_file_handling_completed.signal(); // give up waiting for configuration
+      card_init_failures = 0;
 
   while(true) // wait until uSD plugged in and restart the uSD handler afterwards
 	{
@@ -429,21 +430,27 @@ restart:
   // programming loop in uSD_helpers.cpp. Every wait in the HAL init is
   // bounded and a failed init retries via restart.
   uSD_handler_task.set_priority (WATCHDOG_TASK_PRIORITY - 1);
+  TickType_t init_started = xTaskGetTickCount ();
   HAL_StatusTypeDef hresult = HAL_SD_Init (&hsd);
   if( hresult != HAL_OK)
     {
       uSD_handler_task.set_priority (LOGGER_PRIORITY);
-      if( ++card_init_failures < 3)
+      // up to three quick tries, but not if the card takes seconds to fail
+      if( (++card_init_failures < 3) && (xTaskGetTickCount () - init_started < 3000))
 	goto restart;
       // A dead card or contact: the sensor has to run without it. It waited
       // for us and delivered nothing before
       setup_file_handling_completed.signal();
+      unsigned seconds_on_ground = 0;
       while(true)
 	{
 	  delay(1000);
 	  if( crashfile) // restart requested by the watchdog task
 	    write_crash_dump( user_initiated_reset);
-	  if( ! is_airborne()) // as for a card inserted later
+	  // as for a card inserted later: only on the ground. Not at once after
+	  // landing, settings are saved then, and not every second
+	  seconds_on_ground = is_airborne() ? 0 : seconds_on_ground + 1;
+	  if( seconds_on_ground >= 30)
 	    goto restart;
 	}
     }

@@ -76,11 +76,11 @@ void analyze_fault_stack(volatile unsigned int * hardfault_args)
 //!< Hand the stacked exception frame to C code. Used in naked handlers: nothing
 //!< may be pushed before, or the frame is read 4 bytes off and the exception
 //!< return unstacks garbage. A plain branch: the former address literals were
-//!< not aligned, and HardFault jumped into nowhere.
-#define PASS_FAULT_STACK( fault_type, handler)	\
+//!< not aligned, and HardFault jumped into nowhere. No register may be changed
+//!< that the interrupted code needs back (the former "mov r5" did that).
+#define PASS_FAULT_STACK( handler)		\
   __asm volatile				\
   (						\
-      " mov r5, #" #fault_type "\n"		\
       " tst lr, #4              \n"		\
       " ite eq                  \n"		\
       " mrseq r0, msp           \n"		\
@@ -105,7 +105,7 @@ void __attribute__(( naked )) FPU_IRQHandler( void)
       " movt r2, #:upper16:FPU_register_dump \n"
       " vstmia r2, {s0-s31}                  \n"
   );
-  PASS_FAULT_STACK( 0, FPU_fault_stack);
+  PASS_FAULT_STACK( FPU_fault_stack);
 }
 
 /**
@@ -115,7 +115,7 @@ void __attribute__(( naked )) FPU_IRQHandler( void)
  */
 void __attribute__(( naked )) NMI_Handler(void)
 {
-  PASS_FAULT_STACK( 3, analyze_fault_stack);
+  PASS_FAULT_STACK( analyze_fault_stack);
 }
 
 /**
@@ -125,7 +125,7 @@ void __attribute__(( naked )) NMI_Handler(void)
  */
 void __attribute__(( naked )) HardFault_Handler(void)
 {
-  PASS_FAULT_STACK( 0, analyze_fault_stack);
+  PASS_FAULT_STACK( analyze_fault_stack);
 }
 
 /**
@@ -141,7 +141,7 @@ void __attribute__(( naked )) MemManage_Handler(void)
 	  // 0x82 : Data access error
 	  // 0x81 : Instruction access error
 	  // 0x10 : MPU fault while stacking
-  PASS_FAULT_STACK( 0, analyze_fault_stack);
+  PASS_FAULT_STACK( analyze_fault_stack);
 }
 
 /**
@@ -159,7 +159,7 @@ void __attribute__(( naked )) BusFault_Handler(void)
 	// 0x04 imprecise error
 	// 0x02 bus error during data access, size incorrect, disallowed in user mode ...
 	// 0x01 branch to invalid memory, invalid EXC. return code, vector table error ...
-  PASS_FAULT_STACK( 2, analyze_fault_stack);
+  PASS_FAULT_STACK( analyze_fault_stack);
 }
 
 /**
@@ -169,7 +169,7 @@ void __attribute__(( naked )) BusFault_Handler(void)
  */
 void __attribute__(( naked )) UsageFault_Handler(void)
 {
-  PASS_FAULT_STACK( 3, analyze_fault_stack);
+  PASS_FAULT_STACK( analyze_fault_stack);
 }
 
 /**
@@ -204,7 +204,7 @@ vApplicationMallocFailedHook(void)
  */
 void __attribute__(( naked )) illegal_interrupt_vector_hook(void)
 {
-  PASS_FAULT_STACK( 3, analyze_fault_stack);
+  PASS_FAULT_STACK( analyze_fault_stack);
 }
 
 void vApplicationReturnFromTaskProcedureHook( void)

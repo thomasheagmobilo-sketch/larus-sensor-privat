@@ -235,6 +235,7 @@ struct scenario_end { bool passed; std::string reason; };
 static std::function<void (void)> scenario_step;
 
 void delay (unsigned ms) { now_ms += ms; scenario_step (); }
+TickType_t xTaskGetTickCount (void) { return now_ms; }
 uint32_t notify_take (bool) { now_ms += 10; scenario_step (); return 1; }
 
 static void fail (const std::string &reason) { throw scenario_end { false, reason }; }
@@ -583,6 +584,47 @@ static bool name_not_reused (void)
   });
 }
 
+// a card that is detected but never initializes must not stop the sensor
+static bool dead_card (void)
+{
+  unsigned signalled_ms = 0, calls_in_flight = 0, landed_ms = 0;
+  setup_file_handling_completed.signals = 0;
+  bool started = false;
+  return run ("dead_card", [&] {
+    if (! started)
+      {
+	started = true;
+	sd_init_failures_left = 100000;
+      }
+    if (signalled_ms == 0)
+      {
+	if (setup_file_handling_completed.signals > 0)
+	  {
+	    signalled_ms = now_ms;
+	    calls_in_flight = sd_init_calls;
+	    host_airborne = true;
+	  }
+	else if (now_ms > 10000)
+	  fail ("the sensor still waits for the card after 10 s");
+	return;
+      }
+    if (host_airborne && sd_init_calls != calls_in_flight)
+      fail ("card initialized again in flight");
+    if (host_airborne && now_ms > signalled_ms + 120000)
+      {
+	host_airborne = false;
+	landed_ms = now_ms;
+	sd_init_failures_left = 0; // the contact is good again
+      }
+    if (landed_ms != 0 && sd_init_calls != calls_in_flight && now_ms < landed_ms + 29000)
+      fail ("card initialized right after landing");
+    if (landed_ms != 0 && ! files.empty ())
+      pass ("started without the card, logging " + after (files[0].opened_ms - landed_ms) + " after landing");
+    if (landed_ms != 0 && now_ms > landed_ms + 60000)
+      fail ("no log file after the card works again");
+  });
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -608,6 +650,8 @@ int main (int argc, char **argv)
     failures += ! write_error_recovers ();
   if (all || strcmp (which, "write_error_gives_up") == 0)
     failures += ! write_error_gives_up ();
+  if (all || strcmp (which, "dead_card") == 0)
+    failures += ! dead_card ();
   existing_file.clear ();
   if (all || strcmp (which, "name_not_reused") == 0)
     failures += ! name_not_reused ();
