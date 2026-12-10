@@ -577,7 +577,15 @@ restart:
 	  continue;
 
 	if( missing < 5) // contact bounce; once pulled it needs a new init
-	  missing = BSP_PlatformIsDetected() ? 0 : missing + 1;
+	  {
+	    missing = BSP_PlatformIsDetected() ? 0 : missing + 1;
+	    if( missing >= 5) // also in flight: keep the WLAN task off
+	      {
+		fatfs_lock ();
+		sd_card_mounted = false;
+		fatfs_unlock ();
+	      }
+	  }
 	if( (missing >= 5) && ! is_airborne()) // restart reads update and configuration files
 	  {
 	    fatfs_lock ();

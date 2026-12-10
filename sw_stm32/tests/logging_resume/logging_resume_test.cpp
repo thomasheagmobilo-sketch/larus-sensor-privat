@@ -684,6 +684,27 @@ static bool folder_appears (bool card_swapped)
   return passed;
 }
 
+// Waiting for the folder, the card is pulled in flight: the WLAN task must not
+// be told any more that there is a card, nor after it is back before landing
+static bool pulled_while_waiting (void)
+{
+  logger_folder_present = false;
+  card_pulled = false;
+  bool passed = run ("pulled_while_waiting", [&] {
+    host_airborne = now_ms >= 2000;
+    card_pulled = now_ms >= 5000 && now_ms < 9000;
+    if (now_ms > 3000 && now_ms < 5000 && ! sd_card_mounted)
+      fail ("card not reported while it is there");
+    if (now_ms > 6000 && sd_card_mounted)
+      fail ("card still reported after it was pulled");
+    if (now_ms > 15000)
+      pass ("card not reported any more");
+  });
+  logger_folder_present = true;
+  card_pulled = false;
+  return passed;
+}
+
 int main (int argc, char **argv)
 {
   const char *which = argc > 1 ? argv[1] : "all";
@@ -714,6 +735,8 @@ int main (int argc, char **argv)
   existing_file.clear ();
   if (all || strcmp (which, "format_creates_folder") == 0)
     failures += ! folder_appears (false);
+  if (all || strcmp (which, "pulled_while_waiting") == 0)
+    failures += ! pulled_while_waiting ();
   if (all || strcmp (which, "card_swapped") == 0)
     failures += ! folder_appears (true);
   if (all || strcmp (which, "name_not_reused") == 0)

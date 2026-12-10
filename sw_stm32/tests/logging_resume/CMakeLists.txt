@@ -56,6 +56,7 @@ enable_testing()
 foreach(scenario resume_after_stop resume_at_takeoff retry_when_sd_full sd_init_below_watchdog new_file_after_overrun
 		 write_error_recovers write_error_gives_up name_not_reused
 		 config_import config_same_angles card_pulled_in_flight dead_card
-		 format_creates_folder card_swapped)
+		 format_creates_folder card_swapped
+		 pulled_while_waiting)
   add_test(NAME ${scenario} COMMAND logging_resume_test ${scenario})
 endforeach()
