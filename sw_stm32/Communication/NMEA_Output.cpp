@@ -113,7 +113,8 @@ re_initialize: // in case of USART hangup
 				 (coordinates.sat_fix_type & 0x03) != 0);
 #if NMEA_DECIMATION_RATIO == 0
       GNSS_data_guard.lock();
-	  format_NMEA_string_slow( observations, coordinates, state_vector, fw_version, NMEA_buf);
+	  format_NMEA_string_slow( observations, coordinates, state_vector, fw_version, NMEA_buf,
+				   (system_state & MTI_SENSOR_AVAILABE) != 0);
       GNSS_data_guard.release();
 #else
       if( --decimating_counter == 0)
@@ -121,7 +122,8 @@ re_initialize: // in case of USART hangup
 	  decimating_counter = NMEA_DECIMATION_RATIO;
 	  bool ok = GNSS_data_guard.lock(100);
 	  ASSERT( ok);
-	  format_NMEA_string_slow( observations, coordinates, state_vector, fw_version, NMEA_buf);
+	  format_NMEA_string_slow( observations, coordinates, state_vector, fw_version, NMEA_buf,
+				   (system_state & MTI_SENSOR_AVAILABE) != 0);
 	  GNSS_data_guard.release();
 	}
 #endif

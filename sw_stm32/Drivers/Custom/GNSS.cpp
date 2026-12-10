@@ -192,6 +192,7 @@ GNSS_Result GNSS_type::update_delta_X20D(const uint8_t * data)
 	  {
 	    // 1e-5 deg -> rad
 	    coordinates.relPosHeading = (float)(p.relPosheading) * 1.745329252e-7f;
+	    __asm volatile ("" : : : "memory"); // value before flag
 	    coordinates.sat_fix_type |= SAT_HEADING;
 	  }
 	else
@@ -256,6 +257,7 @@ GNSS_Result GNSS_type::update_delta_F9x(const uint8_t * data)
 	  {
 	    // 1e-5 deg -> rad
 	    coordinates.relPosHeading = (float)(p.relPosheading) * 1.745329252e-7f;
+	    __asm volatile ("" : : : "memory"); // value before flag
 	    coordinates.sat_fix_type |= SAT_HEADING;
 	  }
 	else

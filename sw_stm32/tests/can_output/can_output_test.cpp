@@ -65,11 +65,7 @@ int main( void)
   check( sent[0x143].data_f[0] == 500.0f, "altitude of the same fix");
   check( sent[0x147].data_f[0] == 0.9273f, "heading of the same fix");
   check( fabsf( sent[0x149].data_f[1] - 1.0f) < 1e-5f, "baseline of the same fix");
-  bool satellites = false;
-  for( const auto &entry : sent)
-    if( entry.second.data_b[0] == 12)
-      satellites = true;
-  check( satellites, "satellite number of the same fix");
+  check( sent[0x145].data_b[0] == 12, "satellite number of the same fix");
 
   printf( "%u failed\n", failures);
   return failures != 0;
