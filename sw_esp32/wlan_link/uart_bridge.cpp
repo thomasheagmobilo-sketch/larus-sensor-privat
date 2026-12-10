@@ -68,6 +68,14 @@ static WiFiClient tcpClient[NUM_COM][MAX_NMEA_CLIENTS];
 static unsigned long clientProgressMs[NUM_COM][MAX_NMEA_CLIENTS];
 static bool clientBlocked[NUM_COM][MAX_NMEA_CLIENTS]; //!< took nothing at the last send
 static bool clientCut[NUM_COM][MAX_NMEA_CLIENTS];     //!< data was lost, resume at a whole line
+static bool clientMidLine[NUM_COM][MAX_NMEA_CLIENTS]; //!< last byte sent was no line end
+static bool portMidLine[NUM_COM];  //!< the next block starts inside a line
+static unsigned long uartFirstMs[NUM_COM]; //!< when the pending data began
+//!< TCP data is collected this long and sent in whole lines: lwIP holds only 16
+//!< unacknowledged segments, a few bytes each would be lost at any slow ACK
+#define UART_COLLECT_MS        40u
+//!< data without line ends (binary) is sent as it is after this time
+#define UART_NO_LINE_MS       200u
 
 static uint8_t uartToNetBuf[NUM_COM][BUFFER_SIZE];
 static uint16_t uartToNetLen[NUM_COM];
@@ -222,33 +230,37 @@ static void sendToClient (int num, int slot, const uint8_t *data, size_t length)
     return;
 
   int sent = 0;
+  // never join the head of one sentence and the tail of another: end a broken
+  // line, drop the rest of the one the block starts in. Never wait for a line
+  // end, binary data has none.
   if (clientCut[num][slot])
     {
-      // never join the head of one sentence and the tail of another: end a
-      // broken line and continue with the next whole one
-      const uint8_t *line_end = (const uint8_t *) memchr (data, '\n', length);
-      if (line_end == nullptr)
-        return;
-      sent = ::send (fd, "\r\n", 2, MSG_DONTWAIT);
-      if (sent == 2)
+      if (clientMidLine[num][slot])
+        {
+          sent = ::send (fd, "\r\n", 2, MSG_DONTWAIT);
+          if (sent == 2)
+            clientMidLine[num][slot] = false;
+        }
+      if (! clientMidLine[num][slot])
         {
           clientCut[num][slot] = false;
-          length -= (line_end + 1) - data;
-          data = line_end + 1;
+          const uint8_t *line_end = (const uint8_t *) memchr (data, '\n', length);
+          if (portMidLine[num] && (line_end != nullptr))
+            {
+              length -= (line_end + 1) - data;
+              data = line_end + 1;
+              sent = 2; // nothing left to send also counts as progress
+            }
         }
     }
 
-  if (! clientCut[num][slot])
+  if (! clientCut[num][slot] && (length != 0))
     {
-      // nothing left after the line break above: that counts as progress
-      if (length != 0)
-        {
-          sent = ::send (fd, data, length, MSG_DONTWAIT);
-          // anything lost, also a whole block: the blocks do not end with a
-          // line, so what went out before may be half a sentence
-          if ((sent < 0) || ((size_t) sent < length))
-            clientCut[num][slot] = true;
-        }
+      sent = ::send (fd, data, length, MSG_DONTWAIT);
+      if (sent > 0)
+        clientMidLine[num][slot] = data[sent - 1] != '\n';
+      if ((sent < 0) || ((size_t) sent < length))
+        clientCut[num][slot] = true;
     }
 
   clientBlocked[num][slot] = sent <= 0;
@@ -306,6 +318,7 @@ void handleUartBridge (void)
               clientProgressMs[num][use] = millis ();
               clientBlocked[num][use] = false;
               clientCut[num][use] = false;
+              clientMidLine[num][use] = false;
               keepAlive (tcpClient[num][use].fd ());
             }
         }
@@ -326,32 +339,46 @@ void handleUartBridge (void)
         }
 
       // UART -> TCP + RS232 echo
-      if (COM[num]->available ())
+      // bounded the same way as the TCP -> UART loop above - a continuously
+      // streaming UART could otherwise keep this loop spinning and starve
+      // loop() of the handleWebServerClient() calls the web UI needs
+      uint16_t had = uartToNetLen[num];
+      while (COM[num]->available () && (uartToNetLen[num] < BUFFER_SIZE - 1))
+        uartToNetBuf[num][uartToNetLen[num]++] = COM[num]->read ();
+
+      if (uartToNetLen[num] > had)
         {
-          uartToNetLen[num] = 0;
-          // bounded the same way as the TCP -> UART loop above - a
-          // continuously-streaming UART (now that the STM32 side actually
-          // runs instead of crash-looping) could otherwise keep this loop
-          // spinning for as long as available() stays true, starving
-          // loop() of the handleWebServerClient() calls the web UI needs
-          while (COM[num]->available () && (uartToNetLen[num] < BUFFER_SIZE - 1))
-            {
-              uartToNetBuf[num][uartToNetLen[num]] = COM[num]->read ();
-              ++uartToNetLen[num];
-            }
-
-          for (int slot = 0; slot < MAX_NMEA_CLIENTS; ++slot)
-            if (tcpClient[num][slot])
-              sendToClient (num, slot, uartToNetBuf[num], uartToNetLen[num]);
-
+          if (had == 0)
+            uartFirstMs[num] = millis ();
           // Deliberately NOT echoed to COM[0] (the USB/programmer serial
           // debug console) - that would mix live NMEA/telemetry traffic
-          // into the debug log output. The TCP path above already carries
-          // this data to the network; COM[1] (RS232) still gets it since
-          // that's a real hardware output some external device may depend
-          // on, not a debug console.
+          // into the debug log output. The TCP path below carries this data
+          // to the network; COM[1] (RS232) still gets it since that's a real
+          // hardware output some external device may depend on.
           if (num != 1) // not back to the RS232 port it came from
-            COM[1]->write (uartToNetBuf[num], uartToNetLen[num]); // echo to RS232 output
+            COM[1]->write (uartToNetBuf[num] + had, uartToNetLen[num] - had);
         }
+
+      uint16_t length = uartToNetLen[num];
+      bool full = length >= BUFFER_SIZE - 1;
+      if ((length == 0) || (! full && (millis () - uartFirstMs[num] < UART_COLLECT_MS)))
+        continue;
+      while ((length > 0) && (uartToNetBuf[num][length - 1] != '\n'))
+        --length;
+      if (length == 0)
+        {
+          if (! full && (millis () - uartFirstMs[num] < UART_NO_LINE_MS))
+            continue;
+          length = uartToNetLen[num];
+        }
+
+      for (int slot = 0; slot < MAX_NMEA_CLIENTS; ++slot)
+        if (tcpClient[num][slot])
+          sendToClient (num, slot, uartToNetBuf[num], length);
+      portMidLine[num] = uartToNetBuf[num][length - 1] != '\n';
+
+      uartToNetLen[num] -= length;
+      memmove (uartToNetBuf[num], uartToNetBuf[num] + length, uartToNetLen[num]);
+      uartFirstMs[num] = millis ();
     }
 }
