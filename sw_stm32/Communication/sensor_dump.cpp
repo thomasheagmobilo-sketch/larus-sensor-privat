@@ -29,7 +29,8 @@
 #include "pt2.h"
 
 COMMON uint64_t pabs_sum, samples, noise_energy;
-COMMON pt2 <float, float> heading_decimator( 0.01);
+COMMON pt2 <float, float> heading_north_decimator( 0.01);
+COMMON pt2 <float, float> heading_east_decimator( 0.01);
 COMMON pt2 <float, float> inclination_decimator( 0.01);
 COMMON pt2 <float, float> voltage_decimator( 0.01);
 
@@ -49,7 +50,9 @@ void decimate_sensor_observations( const measurement_data_t &m, const state_vect
   pabs_sum += (uint64_t)( m.static_pressure);
   ++samples;
   noise_energy += SQR( (uint64_t)( m.static_pressure + 0.5f) - pabs_sum / samples);
-  heading_decimator.respond( x.euler.yaw);
+  // averaging the angle itself turns "south" (+/-180 degrees) into "north"
+  heading_north_decimator.respond( COS( x.euler.yaw));
+  heading_east_decimator.respond( SIN( x.euler.yaw));
   voltage_decimator.respond( m.supply_voltage);
   inclination_decimator.respond( ATAN2( x.nav_induction[DOWN], x.nav_induction[NORTH]));
 }
@@ -164,7 +167,7 @@ void format_sensor_dump( const measurement_data_t &m, const D_GNSS_coordinates_t
   to_ascii_n_decimals( x.nav_induction.abs(), 2, s);
   newline( s);
 
-  float heading = heading_decimator.get_output();
+  float heading = ATAN2( heading_east_decimator.get_output(), heading_north_decimator.get_output());
   if( heading < 0.0f)
     heading += 2.0f * M_PI_F;
   append_string( s, "AHRS-Heading = ");
