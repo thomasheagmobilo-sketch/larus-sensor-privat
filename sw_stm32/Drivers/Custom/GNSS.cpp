@@ -150,7 +150,12 @@ GNSS_Result GNSS_type::update(const uint8_t * data)
 GNSS_Result GNSS_type::update_delta_X20D(const uint8_t * data)
 {
 	if( *(uint32_t *)data != DAHEADING_PREAMBLE) // heading record first
+	  {
+	    GNSS_data_guard.lock();
+	    coordinates.sat_fix_type &= ~SAT_HEADING; // as after a checksum error
+	    GNSS_data_guard.release();
 	    return GNSS_ERROR_3;
+	  }
 
 	if ( not checkSumCheck(data + 2, sizeof(uBlox_DAHEADING)))
 	  {
@@ -202,7 +207,12 @@ GNSS_Result GNSS_type::update_delta_X20D(const uint8_t * data)
 GNSS_Result GNSS_type::update_delta_F9x(const uint8_t * data)
 {
 	if( *(uint32_t *)data != RELPOSNED_PREAMBLE) // heading record first
+	  {
+	    GNSS_data_guard.lock();
+	    coordinates.sat_fix_type &= ~SAT_HEADING; // as after a checksum error
+	    GNSS_data_guard.release();
 	    return GNSS_ERROR_5;
+	  }
 
 	if (!checkSumCheck(data + 2, sizeof(uBlox_relpos_NED)))
 	  {

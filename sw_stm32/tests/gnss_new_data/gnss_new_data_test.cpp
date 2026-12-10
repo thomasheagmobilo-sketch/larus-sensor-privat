@@ -89,6 +89,22 @@ static void check (const char *what, GNSS_configration_t gnss, const std::vector
     ++failures;
 }
 
+//! a heading record that cannot be read must not leave the old heading valid
+static void stale_heading (GNSS_configration_t gnss, uint8_t id, unsigned length)
+{
+  std::vector<uint8_t> b;
+  pvt (b, OK);
+  append_frame (b, id, length, BAD_PREAMBLE);
+  static uint32_t aligned[64];
+  memcpy (aligned, b.data (), b.size ());
+  coordinates.sat_fix_type = SAT_FIX | SAT_HEADING; // from the epoch before
+  GNSS.update_combined ((const uint8_t *) aligned, gnss);
+  bool ok = (coordinates.sat_fix_type & SAT_HEADING) == 0;
+  printf ("%s heading record unreadable: old heading dropped\n", ok ? "  ok  " : "  FAIL");
+  if (! ok)
+    ++failures;
+}
+
 static void single_receiver (void)
 {
   std::vector<uint8_t> b;
@@ -104,6 +120,8 @@ static void single_receiver (void)
 
 static void pvt_first (void)
 {
+  stale_heading (GNSS_F9P_F9P, 0x3c, sizeof (uBlox_relpos_NED));
+  stale_heading (GNSS_X20D, 0x45, sizeof (uBlox_DAHEADING));
   struct { GNSS_configration_t gnss; uint8_t id; unsigned length; const char *name; } receivers[] =
     {
       { GNSS_F9P_F9P, 0x3c, sizeof (uBlox_relpos_NED), "F9P+F9P" },
