@@ -96,6 +96,21 @@ extern uint64_t FAT_time; //!< DOS FAT time for file usage
 
 extern RestrictedTask uSD_handler_task;
 
+//!< The card has been pulled: wait for it. This is not a logging failure.
+static void wait_for_card (void)
+{
+  fatfs_lock ();
+  sd_card_mounted = false;
+  fatfs_unlock ();
+  while (! BSP_PlatformIsDetected ())
+    {
+      if (crashfile)
+	write_crash_dump (user_initiated_reset);
+      delay (500);
+    }
+  delay (500); // contact bounce
+}
+
 //!< After a write error the card may have been without power for a moment
 //!< (contact bounce). FatFs initializes the card only once, so do it here,
 //!< before the logger tries again. Call from the uSD task without the lock.
@@ -107,12 +122,16 @@ static void reinitialize_card (void)
   fatfs_lock ();
   sd_card_mounted = false;
   f_mount (0, "", 0); // also frees the lock slots of files that failed to close
+  // The HAL init runs without the lock: the flag keeps the WLAN task away, and
+  // a task waiting for the lock would lend us its priority above the watchdog
+  fatfs_unlock ();
   acquire_privileges (); // the HAL init touches the NVIC
   uSD_handler_task.set_priority (WATCHDOG_TASK_PRIORITY - 1); // see #323 below
   HAL_SD_DeInit (&hsd);
   (void) BSP_SD_Init (); // a failure shows up at the next file access
   uSD_handler_task.set_priority (LOGGER_PRIORITY);
   drop_privileges ();
+  fatfs_lock ();
   (void) f_mount (&fatfs, "", 0);
   sd_card_mounted = true;
   fatfs_unlock ();
@@ -526,8 +545,9 @@ restart:
 	  // first so an in-flight wlan_link_handler_task FatFs call
 	  // finishes first. Debounced against GPIO glitches. Skipped once
 	  // user_initiated_reset is set to avoid racing the WWDG's own
-	  // extended-reset SD teardown.
-	  if( ! user_initiated_reset && ! BSP_PlatformIsDetected())
+	  // extended-reset SD teardown. Not in flight: restart reads update and
+	  // configuration files.
+	  if( ! user_initiated_reset && ! airborne_now && ! BSP_PlatformIsDetected())
 	    {
 	      if( ++consecutive_not_detected < 5)
 		{
@@ -603,6 +623,12 @@ restart:
       if ( not success)
 	{
 	  fatfs_unlock(); // don't wedge wlan_link_handler_task out forever over a logging failure
+	  if( ! BSP_PlatformIsDetected())
+	    {
+	      wait_for_card();
+	      reinitialize_card();
+	      continue;
+	    }
 	  if( ++log_failures < LOG_FAILURE_LIMIT)
 	    {
 	      delay( 2000);
@@ -651,6 +677,12 @@ restart:
 
 	      HAL_GPIO_WritePin (LED_STATUS1_GPIO_Port, LED_STATUS2_Pin, GPIO_PIN_RESET);
 	      // try a new file, a full card is then found by the free space check
+	      if( ! BSP_PlatformIsDetected())
+		{
+		  wait_for_card();
+		  reinitialize_card();
+		  break;
+		}
 	      if( ++log_failures < LOG_FAILURE_LIMIT)
 		{
 		  delay( 2000);

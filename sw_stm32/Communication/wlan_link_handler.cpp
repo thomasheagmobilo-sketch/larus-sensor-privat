@@ -248,6 +248,18 @@ static inline bool wlan_link_sd_card_available (void)
   return sd_card_mounted;
 }
 
+//!< lock the card and look again: it may have been pulled or be set up anew
+//!< since the caller checked wlan_link_sd_card_available()
+static bool lock_mounted_card (void)
+{
+  if (! fatfs_lock (pdMS_TO_TICKS (WLAN_LINK_SD_MUTEX_TIMEOUT_MS)))
+    return false;
+  if (sd_card_mounted)
+    return true;
+  fatfs_unlock ();
+  return false;
+}
+
 //!< drains any pending signal(s), then optionally raises exactly one -
 //!< used to force a binary Semaphore into a known state at the start of
 //!< each download session, since the *previous* session may have left it
@@ -869,7 +881,7 @@ static void handle_upload_begin (const wlan_link_frame_header_t &header, const u
 
   // held for the whole upload session (through UPLOAD_CHUNK/_END/_ABORT),
   // released in discard_upload() or at the end of handle_upload_end().
-  if (! fatfs_lock (pdMS_TO_TICKS (WLAN_LINK_SD_MUTEX_TIMEOUT_MS)))
+  if (! lock_mounted_card ())
     {
       send_nack (header.sequence_no, WLAN_NACK_SD_CARD_BUSY);
       return;
@@ -1119,7 +1131,7 @@ static void handle_list_request (const wlan_link_frame_header_t &header, const u
 
   const wlan_link_list_request_payload_t *request = (const wlan_link_list_request_payload_t*) payload;
 
-  if (! fatfs_lock (pdMS_TO_TICKS (WLAN_LINK_SD_MUTEX_TIMEOUT_MS)))
+  if (! lock_mounted_card ())
     {
       send_nack (header.sequence_no, WLAN_NACK_SD_CARD_BUSY);
       return;
@@ -1212,7 +1224,7 @@ static void handle_download_begin (const wlan_link_frame_header_t &header, const
   // held for the whole download session (through DOWNLOAD_CHUNK_REQUEST/
   // _END), released in end_download_session() - same reasoning as the
   // upload session lock, see handle_upload_begin().
-  if (! fatfs_lock (pdMS_TO_TICKS (WLAN_LINK_SD_MUTEX_TIMEOUT_MS)))
+  if (! lock_mounted_card ())
     {
       send_nack (header.sequence_no, WLAN_NACK_SD_CARD_BUSY);
       return;
@@ -1353,7 +1365,7 @@ static void handle_status_request (const wlan_link_frame_header_t &header)
   // and fail anyway; free/total space simply isn't available until logging
   // stops, same as list/download/upload/delete/format.
   if (status.sd_card_present && (! logging_active) && (! upload.in_progress) && (! download.active)
-      && fatfs_lock (pdMS_TO_TICKS (WLAN_LINK_SD_MUTEX_TIMEOUT_MS)))
+      && lock_mounted_card ())
     {
       DWORD free_clusters = 0;
       FATFS *fs = NULL;
@@ -1484,7 +1496,7 @@ static void handle_delete_request (const wlan_link_frame_header_t &header, const
       return;
     }
 
-  if (! fatfs_lock (pdMS_TO_TICKS (WLAN_LINK_SD_MUTEX_TIMEOUT_MS)))
+  if (! lock_mounted_card ())
     {
       send_nack (header.sequence_no, WLAN_NACK_SD_CARD_BUSY);
       return;
@@ -1541,7 +1553,7 @@ static void handle_format_request (const wlan_link_frame_header_t &header, const
     discard_upload ();
   end_download_session (); // releases its own, separate session lock
 
-  if (! fatfs_lock (pdMS_TO_TICKS (WLAN_LINK_SD_MUTEX_TIMEOUT_MS)))
+  if (! lock_mounted_card ())
     {
       send_nack (header.sequence_no, WLAN_NACK_SD_CARD_BUSY);
       return;

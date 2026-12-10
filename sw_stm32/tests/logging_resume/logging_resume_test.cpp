@@ -88,7 +88,8 @@ HAL_StatusTypeDef HAL_SD_Init (SD_HandleTypeDef *)
   return HAL_OK;
 }
 HAL_StatusTypeDef HAL_SD_DeInit (SD_HandleTypeDef *) { return HAL_OK; }
-bool BSP_PlatformIsDetected (void) { return true; }
+static bool card_pulled;
+bool BSP_PlatformIsDetected (void) { return ! card_pulled; }
 static unsigned card_reinit_calls;
 uint8_t BSP_SD_Init (void)
 {
@@ -443,6 +444,44 @@ static bool config_import (bool changes_angles)
   return passed;
 }
 
+// The card is pulled while logging in flight and put back much later: this is
+// not counted as a failure, logging goes on with the card.
+static bool card_pulled_in_flight (void)
+{
+  unsigned pulled_ms = 0, back_ms = 0;
+  bool passed = run ("card_pulled_in_flight", [&] {
+    if (files.empty ())
+      {
+	if (now_ms > 5000)
+	  fail ("no log file opened within 5 s after boot");
+	return;
+      }
+    host_airborne = true;
+    if (pulled_ms == 0 && now_ms >= files[0].opened_ms + 3000)
+      {
+	pulled_ms = now_ms;
+	card_pulled = true;
+	write_errors_left = 1;
+      }
+    if (pulled_ms != 0 && back_ms == 0)
+      {
+	if (files.size () > 1)
+	  fail ("new log file although there is no card");
+	if (now_ms >= pulled_ms + 60000)
+	  {
+	    back_ms = now_ms;
+	    card_pulled = false;
+	  }
+      }
+    if (back_ms != 0 && files.size () >= 2 && logging_active)
+      pass ("logging again " + after (files[1].opened_ms - back_ms) + " after the card is back");
+    if (back_ms != 0 && now_ms > back_ms + 10000)
+      fail ("no new log file after the card is back");
+  });
+  card_pulled = false;
+  return passed;
+}
+
 static bool new_file_after_overrun (void)
 {
   unsigned overrun_ms = 0;
@@ -542,6 +581,8 @@ int main (int argc, char **argv)
   int failures = 0;
   if (all || strcmp (which, "resume_after_stop") == 0)
     failures += ! resume_after_stop ();
+  if (all || strcmp (which, "card_pulled_in_flight") == 0)
+    failures += ! card_pulled_in_flight ();
   if (all || strcmp (which, "config_import") == 0)
     failures += ! config_import (true);
   if (all || strcmp (which, "config_same_angles") == 0)

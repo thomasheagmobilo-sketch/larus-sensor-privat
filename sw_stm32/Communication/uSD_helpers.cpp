@@ -1048,7 +1048,6 @@ bool read_software_update (void)
       if (last_block_read)
 	{
 	  HAL_FLASH_Lock ();
-	  uSD_handler_task.set_priority (LOGGER_PRIORITY);
 	  f_close (&the_file);
 
 	  // A truncated or badly packed file must not lead to a reboot: the next
@@ -1057,7 +1056,11 @@ bool read_software_update (void)
 	  __HAL_FLASH_DATA_CACHE_DISABLE ();
 	  __HAL_FLASH_DATA_CACHE_RESET ();
 	  __HAL_FLASH_DATA_CACHE_ENABLE ();
-	  if (! staged_image_crc_is_valid ((const uint8_t *) 0x08060000))
+	  // still below the watchdog task: the CRC over the image takes about as
+	  // long as the watchdog window has to spare
+	  bool image_valid = staged_image_crc_is_valid ((const uint8_t *) 0x08060000);
+	  uSD_handler_task.set_priority (LOGGER_PRIORITY);
+	  if (! image_valid)
 	    {
 	      set_image_aside (highest_sw_version_fname);
 	      return false;
