@@ -1475,9 +1475,16 @@ static void handle_start_logging_request (const wlan_link_frame_header_t &header
   send_ack (header.sequence_no);
 }
 
+//!< While a transfer holds the SD lock the logger waits for it, so
+//!< logging_active stays false even after the takeoff.
+static bool logger_needs_the_card (void)
+{
+  return logging_active || ((upload.in_progress || download.active) && is_airborne ());
+}
+
 static void handle_delete_request (const wlan_link_frame_header_t &header, const uint8_t *payload, bool root)
 {
-  if (logging_active) // Q9: delete shares the update/format logging-active gate
+  if (logger_needs_the_card ()) // Q9: delete shares the update/format logging-active gate
     {
       send_nack (header.sequence_no, WLAN_NACK_LOGGING_ACTIVE);
       return;
@@ -1531,7 +1538,7 @@ static void handle_delete_request (const wlan_link_frame_header_t &header, const
 
 static void handle_format_request (const wlan_link_frame_header_t &header, const uint8_t *payload)
 {
-  if (logging_active) // Q9: format shares the update/delete logging-active gate
+  if (logger_needs_the_card ()) // Q9: format shares the update/delete logging-active gate
     {
       send_nack (header.sequence_no, WLAN_NACK_LOGGING_ACTIVE);
       return;
