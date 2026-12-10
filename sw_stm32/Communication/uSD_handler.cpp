@@ -656,6 +656,11 @@ restart:
 		}
 
 	      fatfs_lock();
+	      if( is_airborne()) // took off while waiting for the lock
+		{
+		  fatfs_unlock();
+		  continue;
+		}
 	      sd_card_mounted = false;
 	      f_mount (0, "", 0);
 	      fatfs_unlock();
