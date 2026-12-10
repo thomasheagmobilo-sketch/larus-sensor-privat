@@ -188,6 +188,10 @@ static inline int32_t mic_sample (const uint16_t *frame, unsigned channel)
 
 static void microphone_runnable (void*)
 {
+  // here, not by the initializer above: initialize_RTOS_memory() clears the
+  // COMMON block after the initial values have been copied
+  microphone_state = MICROPHONE_DETECTING;
+
   mic_hardware_init ();
   mic_start ();
   drop_privileges();
