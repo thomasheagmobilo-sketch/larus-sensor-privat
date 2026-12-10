@@ -107,7 +107,10 @@ void MtsspInterface::readFromPipe(uint8_t* buffer, uint16_t size, uint8_t pipe)
 */
 void MtsspInterface::sendXbusMessage(XbusMessage const* xbusMessage)
 {
-	uint8_t buffer[128]={0};
+	// the longest message sent is the output configuration, 16 + 7 bytes;
+	// 128 bytes left the IMU task little stack headroom
+	uint8_t buffer[32]={0};
+	ASSERT( XbusMessage_createRawMessage( 0, xbusMessage, m_driver->busFormat()) <= sizeof( buffer));
 	size_t rawLength = XbusMessage_createRawMessage((uint8_t *)buffer, xbusMessage, m_driver->busFormat());
 	m_driver->writeRaw(buffer, (uint16_t)rawLength);
 }
