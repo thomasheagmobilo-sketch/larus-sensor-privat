@@ -415,6 +415,8 @@ void handleCanBridge (void)
         if (client.tcp.connected ())
           anyClient = true;
       }
+    else if (client.tcp.fd () >= 0)
+      client.tcp.stop (); // closed by the client: give the socket back
 
   if (! anyClient)
     {

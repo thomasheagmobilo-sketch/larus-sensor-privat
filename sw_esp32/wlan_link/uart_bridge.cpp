@@ -280,6 +280,13 @@ void handleUartBridge (void)
       handleBluetoothBridge ();
       return;
     }
+  // A client that closed keeps its socket until stop(). lwIP has 16 for all
+  // ports and the web server: with none left the web page is dead until reboot.
+  for (int num = 0; num < NUM_COM; ++num)
+    for (int slot = 0; slot < MAX_NMEA_CLIENTS; ++slot)
+      if ((tcpClient[num][slot].fd () >= 0) && ! tcpClient[num][slot].connected ())
+        tcpClient[num][slot].stop ();
+
   // accept new TCP clients, replacing any disconnected slot
   for (int num = 0; num < NUM_COM; ++num)
     {
