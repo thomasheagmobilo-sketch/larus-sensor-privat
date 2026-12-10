@@ -546,6 +546,10 @@ restart:
 	  append_string( next, ".lrsx");
 	}
 
+      // before open(): the communicator (higher priority) consumes the flag only
+      // while the file is open and has to write this header as the first record
+      write_configuration_data_now.set();
+
       bool success = flex_file.open(out_filename);
       if ( not success)
 	{
@@ -565,7 +569,6 @@ restart:
 
       logging_active = true; // cleared below wherever the lock is released again
 
-      write_configuration_data_now.set();
       unsigned file_sync_counter = 0;
 
       // repeat: fill buffer with data chunks, write it to uSD and copy remaining data to start of buffer
