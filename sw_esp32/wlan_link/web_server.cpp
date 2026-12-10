@@ -866,9 +866,9 @@ async function saveWifiConfig(ssid, password) {
       'otherwise it falls back to the access point after a bit.' :
       'Saved. Restarting into access point mode.';
   } catch (e) {
-    // expected here: the device reboots and drops the connection before
-    // the response necessarily makes it all the way back
-    wifiConfigStatus.textContent = 'Saved. Restarting - reconnect once it comes back.';
+    // the device may reboot before the response makes it back - or it was
+    // not reachable at all: do not claim success
+    wifiConfigStatus.textContent = 'No answer from the sensor. Reconnect and check whether the settings were saved.';
   }
 }
 
@@ -1536,7 +1536,10 @@ static void handleFilesList (void)
               server.send (200, "application/json", "");
               streaming = true;
             }
+          uint32_t sendStartMs = millis ();
           server.sendContent (json);
+          if (millis () - sendStartMs >= 9000) // the client does not take the data any more
+            server.client ().stop ();
           json = "";
           if (! server.client ().connected ())
             break;
@@ -1719,7 +1722,15 @@ static void handleFileDownload (void)
           break;
         }
 
-      server.sendContent ((const char *) downloadChunkBuffer, validBytes);
+      // write() gives up after 10 s without progress, but core 3.3.12 leaves
+      // the connection open: the loop would wait that long for every further
+      // block (hours), holding the card of the STM32 the whole time. The
+      // length is already announced, so write directly and check the count.
+      if (server.client ().write ((const uint8_t *) downloadChunkBuffer, validBytes) != validBytes)
+        {
+          failed = true;
+          break;
+        }
       bytesSent += validBytes;
       ++chunkIndex;
 
