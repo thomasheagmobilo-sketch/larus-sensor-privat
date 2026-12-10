@@ -13,8 +13,8 @@ extern uint32_t running_version;
 extern uint8_t mem_buffer[MEM_BUFSIZE];
 #define FIRMWARE_UPDATE_JUST_STAGED    0x12344321u
 #define FIRMWARE_UPDATE_ALREADY_TRIED  0x98766789u
-#define WATCHDOG_TASK_PRIORITY 6
-#define LOGGER_PRIORITY 2
+#define WATCHDOG_TASK_PRIORITY 3
+#define LOGGER_PRIORITY 4
 #define FATFS_ACCESS_WLAN_TIMEOUT_MS 100
 #define pdMS_TO_TICKS(x) (x)
 #define _MAX_LFN 255

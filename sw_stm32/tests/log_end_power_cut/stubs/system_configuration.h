@@ -1,0 +1,10 @@
+// as tests/logging_resume, but with the sync factor of the firmware
+#pragma once
+#include LIB_CONFIGURATION
+#define DISALLOW_DOWNGRADE 1
+#define STANDARD_TASK_PRIORITY 1
+#define LOGGER_PRIORITY (STANDARD_TASK_PRIORITY + 3)
+#define WATCHDOG_TASK_PRIORITY (STANDARD_TASK_PRIORITY + 2)
+#define U_SD_WRITE_TO_SYNC_FACTOR FIRMWARE_SYNC_FACTOR
+#define ANALYZE_WRITE_PERFORMANCE 0
+#define MEASURE_WRITE_TIME 0
