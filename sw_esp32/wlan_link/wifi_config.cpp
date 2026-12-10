@@ -312,7 +312,9 @@ void handleWifiLoop (void)
       return;
     }
 
-  if (now - lastRetryAttemptMs >= STA_RETRY_INTERVAL_MS)
+  // Not while a device uses the access point: the probe scans the channels on
+  // the one radio, which cuts the NMEA stream to the cockpit phone every minute.
+  if ((now - lastRetryAttemptMs >= STA_RETRY_INTERVAL_MS) && (WiFi.softAPgetStationNum () == 0))
     {
       retryInProgress = true;
       retryStartedMs = now;
