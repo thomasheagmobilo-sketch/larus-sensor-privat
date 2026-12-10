@@ -184,18 +184,24 @@ void CAN_listener_task_runnable (void*)
 	    switch (p.data_h[0])
 	      {
 	      case SYSWIDECONFIG_ITEM_ID_MC:
+		if( ! __builtin_isfinite( p.data_f[1]))
+		  break; // another device sent NaN or infinity
 		message.value = CLIP( p.data_f[1], 0.0f, 5.0f);
 		message.type = MC_CREADY;
 		parameter_setting_queue.send( message, 1);
 		break;
 
 	      case SYSWIDECONFIG_ITEM_ID_BUGS:
+		if( ! __builtin_isfinite( p.data_f[1]))
+		  break; // another device sent NaN or infinity
 		message.value = p.data_f[1];
 		message.type = BUGS;
 		parameter_setting_queue.send( message, 1);
 		break;
 
 	      case SYSWIDECONFIG_ITEM_ID_QNH:
+		if( ! __builtin_isfinite( p.data_f[1]))
+		  break; // another device sent NaN or infinity
 		message.value = CLIP( p.data_f[1], 87000.0f, 110000.0f);
 		message.type = QNH;
 		parameter_setting_queue.send( message, 1);
@@ -208,6 +214,8 @@ void CAN_listener_task_runnable (void*)
 		break;
 
 	      case SYSWIDECONFIG_ITEM_ID_BALLAST_FRACTION:
+		if( ! __builtin_isfinite( p.data_f[1]))
+		  break; // another device sent NaN or infinity
 		message.value = (float) (p.data_f[1]);
 		message.type = BALLAST;
 		parameter_setting_queue.send( message, 1);
