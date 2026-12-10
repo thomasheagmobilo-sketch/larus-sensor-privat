@@ -33,6 +33,16 @@
 
 #define MAX_LEN 40
 
+//! my_atof() returns 0 for an empty or unreadable field - not a value to forward
+static bool starts_number( const char *s)
+{
+  if( (*s == '-') || (*s == '+'))
+    ++s;
+  if( *s == '.')
+    ++s;
+  return (*s >= '0') && (*s <= '9');
+}
+
 void NMEA_listener_task_runnable( void *)
 {
   char rxNMEASentence[MAX_LEN];
@@ -84,7 +94,7 @@ void NMEA_listener_task_runnable( void *)
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_MC;
 			  can_packet.data_h[1] = 0;
 			  can_packet.data_f[1] = value;
-			  if (__builtin_isfinite (can_packet.data_f[1])) // never forward NaN / infinity
+			  if (starts_number (ptr) && __builtin_isfinite (can_packet.data_f[1])) // never forward unreadable, NaN or infinite values
 			    CAN_enqueue(can_packet, portMAX_DELAY);
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,BAL,",13) == 0)
@@ -94,7 +104,7 @@ void NMEA_listener_task_runnable( void *)
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_BALLAST_FRACTION;
 			  can_packet.data_h[1] = 0;
 			  can_packet.data_f[1] = value;
-			  if (__builtin_isfinite (can_packet.data_f[1])) // never forward NaN / infinity
+			  if (starts_number (ptr) && __builtin_isfinite (can_packet.data_f[1])) // never forward unreadable, NaN or infinite values
 			    CAN_enqueue(can_packet, portMAX_DELAY);
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,BUGS,",14) == 0)
@@ -113,7 +123,7 @@ void NMEA_listener_task_runnable( void *)
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_BUGS;
 			  can_packet.data_h[1] = 0;
 			  can_packet.data_f[1] = value;
-			  if (__builtin_isfinite (can_packet.data_f[1])) // never forward NaN / infinity
+			  if (starts_number (ptr) && __builtin_isfinite (can_packet.data_f[1])) // never forward unreadable, NaN or infinite values
 			    CAN_enqueue(can_packet, portMAX_DELAY);
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,QNH,",13) == 0)
@@ -123,7 +133,7 @@ void NMEA_listener_task_runnable( void *)
 			  can_packet.data_h[0] = SYSWIDECONFIG_ITEM_ID_QNH;
 			  can_packet.data_h[1] = 0;
 			  can_packet.data_f[1] = value * 100.0f; // NMEA hPa -> CAN Pa
-			  if (__builtin_isfinite (can_packet.data_f[1])) // never forward NaN / infinity
+			  if (starts_number (ptr) && (can_packet.data_f[1] >= 87000.0f) && (can_packet.data_f[1] <= 110000.0f)) // never forward unreadable, NaN or infinite values
 			    CAN_enqueue(can_packet, portMAX_DELAY);
 			}
 		      else if (strncmp(rxNMEASentence,"$PLARS,H,CIR,0",14) == 0)  //Circling 0 => STF mode

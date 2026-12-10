@@ -34,6 +34,6 @@ target_link_options(nmea_listener_test PRIVATE -fsanitize=address,undefined)
 target_link_libraries(nmea_listener_test PRIVATE m)
 
 enable_testing()
-foreach(scenario values after_cut_sentence non_finite random)
+foreach(scenario values after_cut_sentence non_finite unreadable random)
   add_test(NAME ${scenario} COMMAND nmea_listener_test ${scenario})
 endforeach()

@@ -63,6 +63,24 @@ int main( int argc, char ** argv)
 	      check( isfinite( p.data_f[1]), "no NaN / infinity on CAN");
 	  }
     }
+  else if( scenario == "unreadable")
+    {
+      for( const char * name : { "MC", "BAL", "BUGS", "QNH" })
+	for( const char * v : { "", "abc", " 1013", "-", "." })
+	  {
+	    run( sentence( std::string( "PLARS,H,") + name + "," + v));
+	    check( sent.empty(), "nothing forwarded for an unreadable value");
+	  }
+      for( const char * v : { "0", "500", "1500" })
+	{
+	  run( sentence( std::string( "PLARS,H,QNH,") + v));
+	  check( sent.empty(), "implausible QNH not forwarded");
+	}
+      run( sentence( "PLARS,H,QNH,1013.25"));
+      check( sent.size() == 1 && fabsf( sent[0].data_f[1] - 101325.0f) < 1.0f, "good QNH");
+      run( sentence( "PLARS,H,MC,.5"));
+      check( sent.size() == 1, "value starting with a point");
+    }
   else if( scenario == "random")
     {
       const char * pieces[] = { "$", "*", "PLARS,H,", "MC,", "BAL,", "BUGS,", "QNH,", "CIR,", "g,s0", "e", "-", ".", "9", "0", ",", "\r\n", "\0", "\xff" };
