@@ -16,7 +16,7 @@ typedef struct
   uint32_t priority; uint32_t *stack_buffer; MemoryRegion_t regions[3];
 } TaskParameters_t;
 void delay (unsigned ms);
-uint32_t notify_take (bool clear);
+uint32_t notify_take (bool clear, uint32_t ticks = INFINITE_WAIT);
 inline void suspend (void) {}
 inline void acquire_privileges (void) {}
 inline void drop_privileges (void) {}

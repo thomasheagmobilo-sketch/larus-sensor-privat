@@ -2,7 +2,7 @@
 //
 // Builds the real uSD_handler_runnable() with FatFs, HAL and FreeRTOS
 // simulated: time advances by 100 ms in delay() and by 10 ms per
-// notify_take() (the communicator's 100 Hz sync). Each scenario plays the
+// notify_take() with a time limit, or while a log file is open. Each scenario plays the
 // web UI's stop/start requests (wlan_link_handler.cpp) or a takeoff and
 // checks when the handler opens and closes log files. The endless task is
 // left by throwing from the simulated time.
@@ -239,7 +239,24 @@ static std::function<void (void)> scenario_step;
 
 void delay (unsigned ms) { now_ms += ms; scenario_step (); }
 TickType_t xTaskGetTickCount (void) { return now_ms; }
-uint32_t notify_take (bool) { now_ms += 10; scenario_step (); return 1; }
+// As on the target: only an open log file produces data that wakes the task.
+// Without one, a wait without time limit never returns
+uint32_t notify_take (bool, uint32_t ticks)
+{
+  if (ticks != INFINITE_WAIT)
+    {
+      now_ms += ticks;
+      scenario_step ();
+      return 0;
+    }
+  do
+    {
+      now_ms += 10;
+      scenario_step ();
+    }
+  while (files.empty () || files.back ().closed_ms != 0);
+  return 1;
+}
 
 static void fail (const std::string &reason) { throw scenario_end { false, reason }; }
 static void pass (const std::string &reason) { throw scenario_end { true, reason }; }

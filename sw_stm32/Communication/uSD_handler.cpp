@@ -562,17 +562,19 @@ restart:
   fresult = f_stat("logger", &filinfo);
   sd_card_mounted = true; // set-up done: from here every FatFs access is under fatfs_lock()
   // No folder, no logging. But look again: "Format" on the web page creates it,
-  // and the card may be exchanged
-  for( unsigned ticks = 0; (fresult != FR_OK) || ((filinfo.fattrib & AM_DIR)==0); )
+  // and the card may be exchanged. Nothing notifies this task while no file is
+  // open, so wait with a time limit
+  for( unsigned ticks = 0, missing = 0; (fresult != FR_OK) || ((filinfo.fattrib & AM_DIR)==0); )
     {
-      notify_take (true); // wait for synchronization by crash detection
+      notify_take (true, 100); // crash detection wakes us at once
       if( crashfile)
 	write_crash_dump( user_initiated_reset);
-      if( ++ticks < 100)
+      if( user_initiated_reset) // the watchdog task takes the card down
 	continue;
-      ticks = 0;
 
-      if( ! BSP_PlatformIsDetected())
+      if( missing < 5) // contact bounce; once pulled it needs a new init
+	missing = BSP_PlatformIsDetected() ? 0 : missing + 1;
+      if( missing >= 5)
 	{
 	  if( is_airborne()) // restart reads update and configuration files
 	    continue;
@@ -584,6 +586,9 @@ restart:
 	  goto restart;
 	}
 
+      if( ++ticks < 10)
+	continue;
+      ticks = 0;
       fatfs_lock ();
       if( sd_card_mounted)
 	fresult = f_stat("logger", &filinfo);
