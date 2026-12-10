@@ -27,10 +27,12 @@ bool host_receive (CANpacket &item); // the received frames, from the test
 
 template <class T> struct Queue
 {
-  Queue (unsigned = 0, const char * = 0) {}
+  // limited as the real queue: nobody reads while the test frames arrive
+  Queue (unsigned length = 0, const char * = 0) : capacity( length && length < 32 ? length : 32) {}
   T items[32];
+  unsigned capacity;
   unsigned count = 0;
-  bool send (const T &item, unsigned) { items[count++] = item; return true; }
+  bool send (const T &item, unsigned) { if( count >= capacity) return false; items[count++] = item; return true; }
   bool receive (T &item, unsigned) { return host_receive (item); }
 };
 
