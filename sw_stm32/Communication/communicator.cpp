@@ -134,6 +134,9 @@ communicator_runnable (void*)
 
   GNSS_configration_t GNSS_configuration =
       (GNSS_configration_t) round ( configuration (GNSS_CONFIGURATION));
+  // a wrong value from the config file or CAN must not stop the sensor at every start
+  if ((GNSS_configuration < GNSS_M9N) || (GNSS_configuration > GNSS_X20D))
+    GNSS_configuration = GNSS_M9N;
   organizer.set_GNSS_type (GNSS_configuration); // required for speed accuracy monitoring limit value
 
   switch (GNSS_configuration)
