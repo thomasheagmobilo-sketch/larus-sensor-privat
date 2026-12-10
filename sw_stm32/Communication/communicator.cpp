@@ -195,7 +195,7 @@ communicator_runnable (void*)
 #endif
   unsigned GNSS_watchdog = 0;		// monitor incoming GNSS data rate
   unsigned GNSS_LED_count = 0;		// maintain GNSS LED
-  unsigned old_system_state = 0; 	// trigger on system state changes
+  uint32_t old_system_state = 0; 	// trigger on system state changes
   reminder_flag new_GNSS_data_received;
 
   // this is the MAIN data acquisition and processing loop **********************************************
@@ -382,15 +382,17 @@ communicator_runnable (void*)
 		    flex_file.append_record ( EEPROM_FILE, flash_data_copy, flash_data_file.get_size()/sizeof(uint32_t));
 		  }
 
-		  flex_file.append_record (SENSOR_STATUS, &system_state, 1);
+		  // read once: a sensor task may change a bit while we write
 		  old_system_state = system_state;
+		  flex_file.append_record (SENSOR_STATUS, &old_system_state, 1);
 	      }
 	  else
 	    {
 	      if (system_state != old_system_state)
 		{
-		  flex_file.append_record (SENSOR_STATUS, &system_state, 1);
+		  // read once: a sensor task may change a bit while we write
 		  old_system_state = system_state;
+		  flex_file.append_record (SENSOR_STATUS, &old_system_state, 1);
 		}
 	    }
 

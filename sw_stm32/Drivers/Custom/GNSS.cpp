@@ -196,8 +196,11 @@ GNSS_Result GNSS_type::update_delta_X20D(const uint8_t * data)
 	  }
 	else
 	  {
-	    coordinates.relPosHeading = 0.0f;
+	    // flag first: the communicator reads without the guard and may
+	    // interrupt here
 	    coordinates.sat_fix_type &= ~SAT_HEADING;
+	    __asm volatile ("" : : : "memory"); // keep this order
+	    coordinates.relPosHeading = 0.0f;
 	  }
 
 	GNSS_data_guard.release();
@@ -257,8 +260,11 @@ GNSS_Result GNSS_type::update_delta_F9x(const uint8_t * data)
 	  }
 	else
 	  {
-	    coordinates.relPosHeading = 0.0f;
+	    // flag first: the communicator reads without the guard and may
+	    // interrupt here
 	    coordinates.sat_fix_type &= ~SAT_HEADING;
+	    __asm volatile ("" : : : "memory"); // keep this order
+	    coordinates.relPosHeading = 0.0f;
 	  }
 
 	GNSS_data_guard.release();
