@@ -73,26 +73,39 @@ void analyze_fault_stack(volatile unsigned int * hardfault_args)
   finish_crash_handling();
 }
 
-void FPU_IRQHandler( void)
+//!< Hand the stacked exception frame to C code. Used in naked handlers: nothing
+//!< may be pushed before, or the frame is read 4 bytes off and the exception
+//!< return unstacks garbage. A plain branch: the former address literals were
+//!< not aligned, and HardFault jumped into nowhere.
+#define PASS_FAULT_STACK( fault_type, handler)	\
+  __asm volatile				\
+  (						\
+      " mov r5, #" #fault_type "\n"		\
+      " tst lr, #4              \n"		\
+      " ite eq                  \n"		\
+      " mrseq r0, msp           \n"		\
+      " mrsne r0, psp           \n"		\
+      " ldr r1, [r0, #24]       \n"		\
+      " b " #handler "          \n"		\
+  )
+
+void __attribute__((used)) FPU_fault_stack( volatile unsigned int * args)
 {
   register_dump.FPU_StatusControlRegister = __get_FPSCR();
   // patch FPFSR on the stack FPU context to avoid triggering the FPU IRQ recursively
   *(__IO uint32_t*)(FPU->FPCAR +0x40) = register_dump.FPU_StatusControlRegister & ~0x8f;
+  analyze_fault_stack( args);
+}
+
+void __attribute__(( naked )) FPU_IRQHandler( void)
+{
   __asm volatile
   (
-      " mov r5, #0                                                     \n"
-      " tst lr, #4                                                     \n"
-      " ite eq                                                         \n"
-      " mrseq r0, msp                                                  \n"
-      " mrsne r0, psp                                                  \n"
-      " ldr r1, [r0, #24]                                              \n"
-      " ldr r2, FPU_register_const	                               \n"
-      "	vstmia r2, {s0-s31}		 			       \n"
-      " ldr r2, handler1_address_const                                 \n"
-      " bx r2                                                          \n"
-      " handler1_address_const: .word analyze_fault_stack   	       \n"
-      " FPU_register_const: .word FPU_register_dump       	       \n"
+      " movw r2, #:lower16:FPU_register_dump \n"
+      " movt r2, #:upper16:FPU_register_dump \n"
+      " vstmia r2, {s0-s31}                  \n"
   );
+  PASS_FAULT_STACK( 0, FPU_fault_stack);
 }
 
 /**
@@ -100,21 +113,9 @@ void FPU_IRQHandler( void)
  * @param  None
  * @retval None
  */
-void
-NMI_Handler(void)
+void __attribute__(( naked )) NMI_Handler(void)
 {
-  __asm volatile
-  (
-      " mov r5, #3                                                     \n"
-      " tst lr, #4                                                     \n"
-      " ite eq                                                         \n"
-      " mrseq r0, msp                                                  \n"
-      " mrsne r0, psp                                                  \n"
-      " ldr r1, [r0, #24]                                              \n"
-      " ldr r2, handler5u_address_const                                \n"
-      " bx r2                                                          \n"
-      " handler5u_address_const: .word analyze_fault_stack	       \n"
-  );
+  PASS_FAULT_STACK( 3, analyze_fault_stack);
 }
 
 /**
@@ -122,21 +123,9 @@ NMI_Handler(void)
  * @param  None
  * @retval None
  */
-void
-HardFault_Handler(void)
+void __attribute__(( naked )) HardFault_Handler(void)
 {
-  __asm volatile
-  (
-      " mov r5, #0                                              \n"
-      " tst lr, #4                                              \n"
-      " ite eq                                                  \n"
-      " mrseq r0, msp                                           \n"
-      " mrsne r0, psp                                           \n"
-      " ldr r1, [r0, #24]                                       \n"
-      " ldr r2, handler2_address_const                          \n"
-      " bx r2                                                   \n"
-      " handler2_address_const: .word analyze_fault_stack	\n"
-  );
+  PASS_FAULT_STACK( 0, analyze_fault_stack);
 }
 
 /**
@@ -144,30 +133,15 @@ HardFault_Handler(void)
  * @param  None
  * @retval None
  */
-void
-MemManage_Handler(void)
+void __attribute__(( naked )) MemManage_Handler(void)
 {
-  register_dump.Bad_Memory_Address = *(int*) 0xe000ed34;
-  register_dump.Memory_Fault_status    = *(uint8_t*) 0xe000ed28;
   // If you are stranded here:
   // Check Bad_Memory_Address and Bad_Instruction_Address !
 	  // 0x92 : Stack overflow (push)
 	  // 0x82 : Data access error
 	  // 0x81 : Instruction access error
 	  // 0x10 : MPU fault while stacking
-
-  __asm volatile
-  (
-      " mov r5, #0                                                     \n"
-      " tst lr, #4                                                     \n"
-      " ite eq                                                         \n"
-      " mrseq r0, msp                                                  \n"
-      " mrsne r0, psp                                                  \n"
-      " ldr r1, [r0, #24]                                              \n"
-      " ldr r2, handler3_address_const                                 \n"
-      " bx r2                                                          \n"
-      " handler3_address_const: .word analyze_fault_stack   	       \n"
-  );
+  PASS_FAULT_STACK( 0, analyze_fault_stack);
 }
 
 /**
@@ -175,11 +149,8 @@ MemManage_Handler(void)
  * @param  None
  * @retval None
  */
-void
-BusFault_Handler(void)
+void __attribute__(( naked )) BusFault_Handler(void)
 {
-  register_dump.Bus_Fault_Address=*(uint32_t *)0xe000ed38;
-  register_dump.Bus_Fault_Status =*(uint8_t *) 0xe000ed29;
 	// bus fault status:
 	// 0x92 stacking error address valid
 	// 0x80 Bus_Fault_Address valid
@@ -188,18 +159,7 @@ BusFault_Handler(void)
 	// 0x04 imprecise error
 	// 0x02 bus error during data access, size incorrect, disallowed in user mode ...
 	// 0x01 branch to invalid memory, invalid EXC. return code, vector table error ...
-  __asm volatile
-  (
-      " mov r5, #2                                                     \n"
-      " tst lr, #4                                                     \n"
-      " ite eq                                                         \n"
-      " mrseq r0, msp                                                  \n"
-      " mrsne r0, psp                                                  \n"
-      " ldr r1, [r0, #24]                                              \n"
-      " ldr r2, handler4_address_const                                 \n"
-      " bx r2                                                          \n"
-      " handler4_address_const: .word analyze_fault_stack  \n"
-  );
+  PASS_FAULT_STACK( 2, analyze_fault_stack);
 }
 
 /**
@@ -209,19 +169,7 @@ BusFault_Handler(void)
  */
 void __attribute__(( naked )) UsageFault_Handler(void)
 {
-  register_dump.Usage_Fault_Status_Register = * (uint16_t *)0xe000ed2a;
-  __asm volatile
-  (
-      " mov r5, #3                                                     \n"
-      " tst lr, #4                                                     \n"
-      " ite eq                                                         \n"
-      " mrseq r0, msp                                                  \n"
-      " mrsne r0, psp                                                  \n"
-      " ldr r1, [r0, #24]                                              \n"
-      " ldr r2, handler3u_address_const                                \n"
-      " bx r2                                                          \n"
-      " handler3u_address_const: .word analyze_fault_stack	       \n"
-  );
+  PASS_FAULT_STACK( 3, analyze_fault_stack);
 }
 
 /**
@@ -254,20 +202,9 @@ vApplicationMallocFailedHook(void)
 /**
  * @brief  This function handles FreeRTOS's out of memory exception.
  */
-void illegal_interrupt_vector_hook(void)
+void __attribute__(( naked )) illegal_interrupt_vector_hook(void)
 {
-  __asm volatile
-  (
-      " mov r5, #3                                                     \n"
-      " tst lr, #4                                                     \n"
-      " ite eq                                                         \n"
-      " mrseq r0, msp                                                  \n"
-      " mrsne r0, psp                                                  \n"
-      " ldr r1, [r0, #24]                                              \n"
-      " ldr r2, handler4u_address_const                                \n"
-      " bx r2                                                          \n"
-      " handler4u_address_const: .word analyze_fault_stack	       \n"
-  );
+  PASS_FAULT_STACK( 3, analyze_fault_stack);
 }
 
 void vApplicationReturnFromTaskProcedureHook( void)

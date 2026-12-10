@@ -398,6 +398,8 @@ void uSD_handler_runnable (void*)
 
   make_firmware_digest();
 
+  unsigned card_init_failures = 0;
+
 restart:
 
   sd_card_mounted = false;
@@ -431,8 +433,21 @@ restart:
   if( hresult != HAL_OK)
     {
       uSD_handler_task.set_priority (LOGGER_PRIORITY);
-      goto restart;
+      if( ++card_init_failures < 3)
+	goto restart;
+      // A dead card or contact: the sensor has to run without it. It waited
+      // for us and delivered nothing before
+      setup_file_handling_completed.signal();
+      while(true)
+	{
+	  delay(1000);
+	  if( crashfile) // restart requested by the watchdog task
+	    write_crash_dump( user_initiated_reset);
+	  if( ! is_airborne()) // as for a card inserted later
+	    goto restart;
+	}
     }
+  card_init_failures = 0;
 
   FRESULT fresult;
   fresult = f_mount (&fatfs, "", 0);
