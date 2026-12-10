@@ -208,6 +208,14 @@ static void crlf (void)
   check_value (WIND_TC, 7.0f);
 }
 
+// Windows editors may put a UTF-8 byte order mark in front of the file
+static void byte_order_mark (void)
+{
+  check (load ("\xef\xbb\xbfVario_TC = 3\r\nWind_TC = 7\r\n"), "file used");
+  check_value (VARIO_TC, 3.0f);
+  check_value (WIND_TC, 7.0f);
+}
+
 static void read_error (void)
 {
   file_content = "Vario_TC = 3\n" + comments (2000);
@@ -253,6 +261,7 @@ int main (int argc, char **argv)
       { "long_line", long_line },
       { "horizon_in_one_line", horizon_in_one_line },
       { "crlf", crlf },
+      { "byte_order_mark", byte_order_mark },
       { "read_error", read_error },
       { "longer_name", longer_name },
       { "full_eeprom", full_eeprom },

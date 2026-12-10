@@ -130,6 +130,10 @@ bool read_init_file( const char * filename)
   bool write_failed = false;
   while( file_reader.read_line( position))
     {
+      // skip a UTF-8 byte order mark, some Windows editors write it in front
+      if( strncmp( position, "\xef\xbb\xbf", 3) == 0)
+	position += 3;
+
       // skip blanks and tabs
       while( is_white( *position))
 	++position;
