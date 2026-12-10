@@ -238,6 +238,15 @@ static bool import_legacy_EEPROM_data( uint32_t * flash_address, unsigned size_w
 
 void recover_and_initialize_flash( void)
 {
+  // Power cut during a page swap: both pages hold data. Without this check
+  // page 1 won even if it was only half copied, and the complete page was lost.
+  if( (*(int32_t *)PAGE_0_HEAD != -1) && (*(int32_t *)PAGE_1_HEAD != -1)
+      && (*(uint16_t *)PAGE_0_HEAD != 0) && (*(uint16_t *)PAGE_1_HEAD != 0)) // not a legacy layout
+    {
+      bool result = erase_sector( EEPROM_file_system <LOWEST_UNUSED_EEPROM_ID>::page_to_discard( PAGE_0_HEAD, PAGE_1_HEAD, PAGE_SIZE_WORDS));
+      ASSERT( result);
+    }
+
   if( *(uint16_t *)0x080F8000 == 0 && *(int64_t *)0x080E0000 == -1) // old flash layout
     {
       // prepare page 0 for data import
