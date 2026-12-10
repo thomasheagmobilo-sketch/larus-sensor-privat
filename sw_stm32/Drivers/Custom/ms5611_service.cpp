@@ -69,7 +69,7 @@ void getPressure (void*)
 	    if (ms5611_static.update () == false)
 	      break;;
 
-	  if ( static_ms5611_available)
+	  if ( static_ms5611_available && ms5611_static.get_pressure_octapascal() > 0)
 	    {
 	      observations.static_pressure = ms5611_static.get_pressure ();
 	      observations.static_sensor_temperature =

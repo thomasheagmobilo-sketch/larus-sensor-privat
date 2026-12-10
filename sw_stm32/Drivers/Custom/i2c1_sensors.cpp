@@ -40,6 +40,16 @@
 #define OFFSET 1638 // exakt 0.1 * 16384
 #define PITOT_FAILURE_LIMIT 3 // then the sensor counts as missing, after ~0.5s
 
+static void count_failure (unsigned &read_failures)
+{
+  if( ++read_failures >= PITOT_FAILURE_LIMIT)
+    {
+      read_failures = PITOT_FAILURE_LIMIT; // no overflow
+      observations.pitot_pressure = 0.0f;
+      update_system_state_clear (PITOT_SENSOR_AVAILABLE);
+    }
+}
+
 static void runnable (void*)
 {
   unsigned read_failures = 0; // consecutive
@@ -53,7 +63,7 @@ restart:
 
 #if RUN_PITOT_MODULE
   if (I2C_OK != I2C_Read (&hi2c1, I2C_ADDRESS, data, 2))
-    update_system_state_clear (PITOT_SENSOR_AVAILABLE);
+    count_failure (read_failures);
 
   delay (10); // wait for "next measurement available"
 #endif
@@ -72,12 +82,7 @@ restart:
 	{
 	  // A single bus error keeps the last value: zero airspeed for the
 	  // 200 ms of the restart moves the TEK vario by 0.5 m/s.
-	  if( ++read_failures >= PITOT_FAILURE_LIMIT)
-	    {
-	      read_failures = PITOT_FAILURE_LIMIT; // no overflow
-	      observations.pitot_pressure = 0.0f;
-	      update_system_state_clear (PITOT_SENSOR_AVAILABLE);
-	    }
+	  count_failure (read_failures);
 	  goto restart;
 	}
 #endif

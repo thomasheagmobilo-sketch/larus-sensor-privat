@@ -10,6 +10,8 @@ public:
   inline MS5611(uint8_t i2c_address)
   {
 	  I2C_address = i2c_address;
+	  pressure_octapascal = 0; // no accepted measurement yet
+	  temperature_celsius = 0;
   }
   bool initialize(void);
   bool update( void);

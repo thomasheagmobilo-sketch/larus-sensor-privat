@@ -74,6 +74,9 @@ void UART6_Transmit(const uint8_t *pData, uint16_t Size)
 
   status = HAL_UART_Transmit_IT(&huart6, (uint8_t *)pData, Size);
   ASSERT(HAL_OK == status);
+  // as for UART1: a receive restart that met the HAL lock above has failed
+  if( huart6.RxState == HAL_UART_STATE_READY)
+    HAL_UART_Receive_IT(&huart6, &uart6_rx_byte, 1);
 
   queue_status = xQueueReceive(UART6_CPL_Message_Id, 0, UART6_DEFAULT_TIMEOUT);
   ASSERT(pdTRUE == queue_status);

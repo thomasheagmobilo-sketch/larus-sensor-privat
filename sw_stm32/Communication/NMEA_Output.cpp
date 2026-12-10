@@ -78,11 +78,13 @@ re_initialize: // in case of USART hangup
   	{
   	  i=0;
   	  format_sensor_dump( observations, coordinates, state_vector, NMEA_buf);
+  	  taskENTER_CRITICAL(); // the USB interrupt frees the class data on disconnect
   	  if( hUsbDeviceFS.pClassData != 0)
   	    {
   	      USBD_CDC_SetTxBuffer(&hUsbDeviceFS, (uint8_t *)NMEA_buf.string, NMEA_buf.length);
   	      USBD_CDC_TransmitPacket(&hUsbDeviceFS);
   	    }
+  	  taskEXIT_CRITICAL();
 
 #if ACTIVATE_USART_1_NMEA
   	success = USART_1_transmit_DMA( (uint8_t *)(NMEA_buf.string), NMEA_buf.length);
@@ -133,11 +135,13 @@ re_initialize: // in case of USART hangup
 #if ACTIVATE_USB_NMEA
       // the class data only exists while a USB host has configured the device,
       // USBD_CDC_SetTxBuffer() does not check this itself
+      taskENTER_CRITICAL(); // the USB interrupt frees the class data on disconnect
       if( hUsbDeviceFS.pClassData != 0)
 	{
 	  USBD_CDC_SetTxBuffer(&hUsbDeviceFS, (uint8_t *)NMEA_buf.string, NMEA_buf.length);
 	  USBD_CDC_TransmitPacket(&hUsbDeviceFS);
 	}
+      taskEXIT_CRITICAL();
 #endif
 #if ACTIVATE_BLUETOOTH_HM19
       Bluetooth_Transmit( (uint8_t *)(NMEA_buf.string), NMEA_buf.length);

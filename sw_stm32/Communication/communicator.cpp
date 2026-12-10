@@ -210,10 +210,12 @@ communicator_runnable (void*)
 
 	  // Unlocked: the PVT data is complete when GNSS_new_data_ready is
 	  // set, and the lower-priority GNSS driver tasks can't preempt this
-	  // non-blocking copy.
+	  // non-blocking copy (it can interrupt the heading record of a second
+	  // receiver; flag and value are written in a safe order).
 	  organizer.update_GNSS_data (coordinates);
 
-	  if (GNSS_configuration > GNSS_M9N)
+	  // with a second receiver (F9H) its own task sets and clears this flag
+	  if (GNSS_configuration > GNSS_M9N && GNSS_configuration != GNSS_F9P_F9H)
 	    update_system_state_set (D_GNSS_AVAILABLE);
 
 	  if ((have_first_GNSS_fix == false)

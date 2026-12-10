@@ -18,11 +18,15 @@ static float lowest_while_flying = 1e9f;
 static unsigned missing_since;
 struct finished {};
 
+static void advance (unsigned ms);
 I2C_StatusTypeDef I2C_Init (I2C_HandleTypeDef *) { return I2C_OK; }
 I2C_StatusTypeDef I2C_Read (I2C_HandleTypeDef *, uint16_t, uint8_t *data, uint16_t)
 {
   if (now_ms >= fail_from && now_ms < fail_to)
-    return I2C_ERROR;
+    {
+      advance (100); // the I2C time out of the driver
+      return I2C_ERROR;
+    }
   if (single_failures && now_ms >= 1000)
     {
       --single_failures;
@@ -65,7 +69,7 @@ int main (int argc, char **argv)
   if (strcmp (which, "single_error") == 0)
     ok = lowest_while_flying > 500.0f && available;
   else if (strcmp (which, "dead_sensor") == 0)
-    ok = ! available && observations.pitot_pressure == 0.0f && missing_since > 0 && missing_since <= 2000;
+    ok = ! available && observations.pitot_pressure == 0.0f && missing_since > 0 && missing_since <= 1750; // zero ~500 ms after the sensor died, seen after the 200 ms restart delay
   else
     ok = available && observations.pitot_pressure > 500.0f;
   printf ("%s %-14s lowest %.0f Pa, missing since %u ms\n", ok ? "PASS" : "FAIL", which,

@@ -110,6 +110,10 @@ void USART_1_Init (void)
 bool USART_1_transmit_DMA( uint8_t *pData, uint16_t Size)
 {
   HAL_StatusTypeDef status = HAL_UART_Transmit_DMA (&huart1, pData, Size);
+  // While the HAL holds its lock above, the restart in the receive interrupt
+  // fails (HAL_BUSY) and nothing would be received any more
+  if( huart1.RxState == HAL_UART_STATE_READY)
+    UART1_RestartReception();
   return ( status == HAL_OK);
 }
 
