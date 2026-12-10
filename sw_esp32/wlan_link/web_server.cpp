@@ -536,15 +536,22 @@ async function downloadAllFiles() {
     const list = await r.json();
     if (list.some(f => f.incomplete)) throw new Error('file list incomplete (link error) - try again');
     const files = sortFilesByDateDesc(list.filter(f => !f.truncated));
+    const failed = []; // skipped; three in a row mean the link is gone
+    let inARow = 0;
     for (let i = 0; i < files.length; ++i) {
       const f = files[i];
       const progressPrefix = 'Downloading ' + (i + 1) + '/' + files.length + ' ';
       status.textContent = progressPrefix + '(0%): ' + f.name;
       const resp = await fetch('/files/download?name=' + encodeURIComponent(f.name), { signal });
       if (!resp.ok) {
-        status.textContent = 'Failed on ' + f.name + ' (' + await resp.text() + ') - stopped.';
-        return;
+        failed.push(f.name);
+        if (++inARow >= 3) {
+          status.textContent = 'Failed on ' + f.name + ' (' + await resp.text() + ') - stopped.';
+          return;
+        }
+        continue;
       }
+      inARow = 0;
 
       // Read the body chunk-by-chunk (instead of pipeTo()/blob() directly)
       // purely to show per-file progress next to the i/total count - f.size
@@ -584,7 +591,8 @@ async function downloadAllFiles() {
         URL.revokeObjectURL(url);
       }
     }
-    status.textContent = 'Downloaded ' + files.length + ' file(s).';
+    status.textContent = 'Downloaded ' + (files.length - failed.length) + ' file(s).' +
+      (failed.length ? ' Failed: ' + failed.join(', ') : '');
   } catch (e) {
     status.textContent = (e.name === 'AbortError') ? 'Cancelled.' : ('Download all failed: ' + e);
   } finally {
@@ -1265,12 +1273,19 @@ async function deleteOne(name) {
 async function downloadAll() {
   busy = true; updateButtons();
   const progress = document.getElementById('progress');
+  const failed = []; // skipped; three in a row mean the link is gone
+  let inARow = 0;
   try {
     for (let i = 0; i < files.length; ++i) {
       const f = files[i];
       progress.textContent = 'Downloading ' + (i + 1) + '/' + files.length + ': ' + f.name;
       const r = await fetch('/files/download?root=1&name=' + encodeURIComponent(f.name));
-      if (!r.ok) throw new Error(f.name + ': ' + await r.text());
+      if (!r.ok) {
+        failed.push(f.name);
+        if (++inARow >= 3) throw new Error(f.name + ': ' + await r.text());
+        continue;
+      }
+      inARow = 0;
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1278,7 +1293,8 @@ async function downloadAll() {
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
     }
-    progress.textContent = 'Downloaded ' + files.length + ' file(s).';
+    progress.textContent = 'Downloaded ' + (files.length - failed.length) + ' file(s).' +
+      (failed.length ? ' Failed: ' + failed.join(', ') : '');
   } catch (e) {
     progress.textContent = 'Stopped: ' + e.message;
   }
