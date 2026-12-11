@@ -32,8 +32,8 @@ Configure the chosen GNSS module by setting GNSS_CONFIG parameter to
 #### D-GNSS-configuration
 The following parameters are necessary if the system is equipped with a D-GNSS receiver with two antennas. The system requires information on how far apart the antennas are from each other and how large the lateral and height offset is.
 - ANT_BASELEN:  Distance between the two antennas along the aircraft's longitudinal axis in [m]. The value should be positive, as the secondary antenna should be mounted behind the main antenna.
-- ANT_SLAVE_DOWN:  Height difference of the secondary antenna in [m]. The value must be positive if it is lower than the main antenna.
-- ANT_SLAVE_RIGHT: Lateral offset in the direction of the pitch axis between the main and secondary antennas in [m]. The value must be positive if the secondary antenna is further to the right in the direction of flight.
+- ANT_SLAVE_DOWN:  Height difference of the secondary antenna in [m]. The value must be positive if the secondary antenna is HIGHER than the main antenna.
+- ANT_SLAVE_RIGHT: Lateral offset in the direction of the pitch axis between the main and secondary antennas in [m]. The value must be positive if the secondary antenna is further to the LEFT, seen in the direction of flight.
 
 #### Horizon Attitude Data
 Some competitions do not allow to use a system which provides AHRS Horizon data. Thus the output of this data (via NMEA and CAN) can be blocked until a given date via the HorizBlockUntil parameter, e.g. for the duration of a competition:
