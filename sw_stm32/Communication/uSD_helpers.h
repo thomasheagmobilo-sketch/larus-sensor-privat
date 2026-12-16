@@ -43,6 +43,7 @@ void secure_crash_report (bool user_initiated);
 //!< its sector buffer by DMA, and the DMA cannot access the CCM.
 void write_reboot_report (const char *reason, FIL &file);
 bool crash_report_pending (void);
+bool crash_report_pending_unplanned (void);
 void write_pending_crash_report (void);
 //!< true if the complete dump was written and the file closed
 bool write_EEPROM_dump( const char * file_path);

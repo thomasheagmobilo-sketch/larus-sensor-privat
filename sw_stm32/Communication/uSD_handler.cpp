@@ -371,6 +371,10 @@ void uSD_handler_runnable (void*)
     {
       reset_count = 0;
       flash_erase_count = 0;
+      // The marker lives in RAM that is only expected to be lost with the
+      // power. A short power cycle may keep it: a failed update attempt
+      // would then block every later one.
+      firmware_update_retry_marker = 0;
     }
   __HAL_RCC_CLEAR_RESET_FLAGS ();
   ++reset_count;
@@ -400,6 +404,7 @@ void uSD_handler_runnable (void*)
   make_firmware_digest();
 
   unsigned card_init_failures = 0;
+  unsigned mount_failures = 0; // not reset by a restart, unlike card_init_failures
 
 restart:
 
@@ -466,8 +471,24 @@ restart:
       // Mount now, still below the watchdog; a card without a file system
       // is handled by the later file accesses as before.
       DIR root;
-      if (f_opendir (&root, "") == FR_OK)
-	f_closedir (&root);
+      FRESULT dresult = f_opendir (&root, "");
+      if (dresult == FR_OK)
+	{
+	  f_closedir (&root);
+	  mount_failures = 0;
+	}
+      else if ((dresult == FR_DISK_ERR) || (dresult == FR_NOT_READY))
+	{
+	  // The card did not answer the second initialization (contact bounce,
+	  // slow card): initialize it again like after a failed first attempt.
+	  // A card without a file system (FR_NO_FILESYSTEM) is not retried.
+	  if (++mount_failures < 3)
+	    {
+	      f_mount (0, "", 0);
+	      uSD_handler_task.set_priority (LOGGER_PRIORITY);
+	      goto restart;
+	    }
+	}
     }
   uSD_handler_task.set_priority (LOGGER_PRIORITY);
 
@@ -495,6 +516,11 @@ restart:
   // uses FatFs under fatfs_lock() as soon as it sees the flag, while the
   // set-up here calls FatFs without the lock (it is not reentrant).
 
+  // Remember it before the report is written out below: no update from the card
+  // after an unplanned restart (a restart in flight must not start the copy
+  // routine, which takes the sensor down for tens of seconds)
+  const bool restarted_by_crash = crash_report_pending_unplanned ();
+
   if (crash_report_pending ()) // saved by write_crash_dump() before the last reset
     {
       fatfs_lock ();
@@ -507,7 +533,7 @@ restart:
 
   FIL the_file; // uSD task stack: in RAM, not CCM
 
-  if( read_software_update())
+  if( ! restarted_by_crash && read_software_update())
       {
       // A newer image was just staged. Don't jump directly - the
       // watchdog is already armed and the copy routine doesn't feed it.
@@ -600,11 +626,34 @@ restart:
   char out_filename[30];
 
   // wait until a GNSS timestamp is available.
+  // A card that is pulled meanwhile must not stay "mounted": every status
+  // request of the WLAN task would wait 30 s for it (same handling as above)
+  unsigned card_missing = 0;
   while ( (coordinates.sat_fix_type & SAT_FIX) == 0) // date and time needed
     {
 	if( crashfile)
 	  write_crash_dump( user_initiated_reset);
       delay (100);
+
+      if( card_missing < 5)
+	{
+	  card_missing = BSP_PlatformIsDetected() ? 0 : card_missing + 1;
+	  if( card_missing >= 5) // also in flight: keep the WLAN task off
+	    {
+	      fatfs_lock ();
+	      sd_card_mounted = false;
+	      fatfs_unlock ();
+	    }
+	}
+      if( (card_missing >= 5) && ! is_airborne())
+	{
+	  fatfs_lock ();
+	  sd_card_mounted = false;
+	  f_mount (0, "", 0);
+	  fatfs_unlock ();
+	  acquire_privileges (); // restart: runs privileged
+	  goto restart;
+	}
     }
 
   uint32_t sd_full_retry_iterations = 0;

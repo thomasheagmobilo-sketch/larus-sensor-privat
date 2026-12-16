@@ -240,6 +240,12 @@ bool crash_report_pending (void)
       && (crash_report.checksum == crash_report_checksum ());
 }
 
+//!< A report is waiting that does not come from a planned reset (update, user)
+bool crash_report_pending_unplanned (void)
+{
+  return crash_report_pending () && ! crash_report.user_initiated;
+}
+
 static void save_crash_report (bool user_initiated)
 {
   crash_report.magic = 0;

@@ -204,6 +204,22 @@ Stat = STA_NOINIT;
   if(osKernelGetState() == osKernelRunning)
 #endif
   {
+    /*
+    * Create the operation queue first, whether or not the card answers now.
+    * disk_initialize() calls this only once per power-up; a queue that is
+    * missing after a failed first attempt would make every later access
+    * fail at once (or wait 30 s), although the card is fine again.
+    */
+    if (SDQueueID == NULL)
+    {
+#if (osCMSIS <= 0x20000U)
+      osMessageQDef(SD_Queue, QUEUE_SIZE, uint16_t);
+      SDQueueID = osMessageCreate (osMessageQ(SD_Queue), NULL);
+#else
+      SDQueueID = osMessageQueueNew(QUEUE_SIZE, 2, NULL);
+#endif
+    }
+
 #if !defined(DISABLE_SD_INIT)
 
     if(BSP_SD_Init() == MSD_OK)
@@ -215,27 +231,9 @@ Stat = STA_NOINIT;
     Stat = SD_CheckStatus(lun);
 #endif
 
-    /*
-    * if the SD is correctly initialized, create the operation queue
-    * if not already created
-    */
-
-    if (Stat != STA_NOINIT)
+    if ((SDQueueID == NULL) && (Stat != STA_NOINIT))
     {
-      if (SDQueueID == NULL)
-      {
- #if (osCMSIS <= 0x20000U)
-      osMessageQDef(SD_Queue, QUEUE_SIZE, uint16_t);
-      SDQueueID = osMessageCreate (osMessageQ(SD_Queue), NULL);
-#else
-      SDQueueID = osMessageQueueNew(QUEUE_SIZE, 2, NULL);
-#endif
-      }
-
-      if (SDQueueID == NULL)
-      {
-        Stat |= STA_NOINIT;
-      }
+      Stat |= STA_NOINIT;
     }
   }
 

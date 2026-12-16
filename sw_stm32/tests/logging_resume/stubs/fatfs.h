@@ -3,7 +3,7 @@
 #include <stdint.h>
 typedef uint32_t DWORD;
 typedef unsigned UINT;
-typedef enum { FR_OK = 0, FR_DISK_ERR, FR_NO_FILE = 4 } FRESULT;
+typedef enum { FR_OK = 0, FR_DISK_ERR, FR_NOT_READY = 3, FR_NO_FILE = 4 } FRESULT;
 typedef struct { uint16_t csize; uint16_t ssize; } FATFS;
 typedef struct { int dummy; } FIL;
 typedef struct { uint8_t fattrib; } FILINFO;
