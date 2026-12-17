@@ -1,3 +1,0 @@
-[submodule "sw_stm32/lib"]
-	path = sw_stm32/lib
-	url = ../sw_algorithms_lib.git
