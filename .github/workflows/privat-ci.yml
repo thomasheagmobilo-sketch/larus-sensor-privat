@@ -1,0 +1,42 @@
+name: Privat CI (Larus-Korrekturen)
+
+# Prüft jeden Push: Host-Tests der Rechenbibliothek, STM32-Bau mit dem freien
+# Arm-Compiler 14.3 (ci_build.py) inkl. Speichergrenzen. Nur privates Repo.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Host-Tests (gcc, ohne FMA-Zusammenfassung)
+        working-directory: sw_stm32/lib/tests
+        run: make host CC="gcc -ffp-contract=off" CXX="g++ -ffp-contract=off"
+
+  stm32-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Arm GNU Toolchain 14.3.rel1
+        run: |
+          curl -fsSL -o arm.tar.xz https://developer.arm.com/-/media/Files/downloads/gnu/14.3.rel1/binrel/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi.tar.xz
+          tar xf arm.tar.xz
+          echo "$PWD/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi/bin" >> "$GITHUB_PATH"
+      - name: STM32 bauen (Flash darf 97 % nicht überschreiten)
+        working-directory: sw_stm32
+        run: python3 scripts/ci_build.py -j 4 --fail-usage FLASH=97
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sw_sensor-stm32
+          path: sw_stm32/Release-ci/sw_sensor.*
