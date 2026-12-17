@@ -1,0 +1,33 @@
+name: Privat CI ESP32 (Larus-Korrekturen)
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  esp32-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: arduino/setup-arduino-cli@v2
+      - name: ESP32 Core 4.0.0 + esptool
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@4.0.0
+          pip install esptool
+      - name: Bauen (Abbild muss in 1,9 MB passen)
+        working-directory: sw_esp32
+        run: python3 scripts/build_firmware.py --output-dir "$PWD/out"
+      - name: Größe prüfen
+        working-directory: sw_esp32
+        run: |
+          s=$(stat -c %s out/wlan_link.ino.bin); echo "Abbild: $s Bytes"
+          [ "$s" -le 1966080 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sw_sensor-esp32
+          path: sw_esp32/out/wlan_link.ino.bin
