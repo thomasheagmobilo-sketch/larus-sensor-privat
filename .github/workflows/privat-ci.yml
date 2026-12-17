@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
       - name: Host-Tests (gcc, ohne FMA-Zusammenfassung)
         working-directory: sw_stm32/lib/tests
         run: make host CC="gcc -ffp-contract=off" CXX="g++ -ffp-contract=off"
@@ -27,6 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
           fetch-depth: 0
       - name: Arm GNU Toolchain 14.3.rel1
         run: |
